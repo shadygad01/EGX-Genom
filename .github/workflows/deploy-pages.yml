@@ -97,7 +97,8 @@ jobs:
               cat data/production/provenance_index.json.gz.part-* > data/production/provenance_index.json.gz
               rm data/production/provenance_index.json.gz.part-*
             fi
-            for gz in data/production/*.json.gz; do [ -f "$gz" ] || continue; if compgen -G "$gz.part-*" > /dev/null; then cat "$gz".part-* > "$gz"; rm "$gz".part-*; fi; gzip -d "$gz"; done
+            for first in data/production/*.json.gz.part-aa; do [ -f "$first" ] || continue; gz="${first%.part-aa}"; cat "$gz".part-* > "$gz"; rm "$gz".part-*; done
+            for gz in data/production/*.json.gz; do [ -f "$gz" ] || continue; gzip -d "$gz"; done
                         if [ -f data/production/provenance_index.json.gz ]; then
               gzip -d data/production/provenance_index.json.gz
             fi

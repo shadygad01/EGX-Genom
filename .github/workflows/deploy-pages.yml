@@ -97,7 +97,9 @@ jobs:
               cat data/production/provenance_index.json.gz.part-* > data/production/provenance_index.json.gz
               rm data/production/provenance_index.json.gz.part-*
             fi
-            if [ -f data/production/provenance_index.json.gz ]; then
+                        for gz in data/production/*.json.gz; do [ -f "$gz" ] || continue; if compgen -G "$gz.part-*" > /dev/null; then cat "$gz".part-* > "$gz"; rm "$gz".part-*; fi; gzip -d "$gz"; done
+            for gz in data/production/*.json.gz; do [ -f "$gz" ] || continue; if compgen -G "$gz.part-*" > /dev/null; then cat "$gz".part-* > "$gz"; rm "$gz".part-*; fi; gzip -d "$gz"; done
+                        if [ -f data/production/provenance_index.json.gz ]; then
               gzip -d data/production/provenance_index.json.gz
             fi
           fi
@@ -315,6 +317,7 @@ jobs:
               research/data/production/provenance_index.json.gz.part-
             rm research/data/production/provenance_index.json.gz
           fi
+          for f in research/data/production/*.json; do [ -f "$f" ] || continue; if [ "$(stat -c%s "$f")" -gt 40000000 ]; then gzip -9 "$f"; split -b 90m "$f.gz" "$f.gz.part-"; rm "$f.gz"; fi; done
           git add research/data/production/
           if ! git diff --cached --quiet; then
             git commit -m "Production state: $(date -u +%F)"

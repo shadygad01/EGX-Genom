@@ -17,6 +17,7 @@ from pathlib import Path
 
 from agx_research.financials.provider import FinancialStatementProvider
 from agx_research.financials.schema import FinancialStatementLineItem
+from agx_research.financials.units import normalise_units
 
 
 class CollectedFinancialStatementProvider(FinancialStatementProvider):
@@ -49,5 +50,10 @@ class CollectedFinancialStatementProvider(FinancialStatementProvider):
                         currency=row.get("currency") or "EGP",
                     )
                 )
-        return sorted(items, key=lambda i: (i.period_end_date, i.statement_type, i.line_item))
+        # Sources disagree on a statement's scale from one period to the next
+        # (see financials.units); normalising here means every consumer --
+        # valuation, fair value, readiness -- sees one unit per company.
+        return normalise_units(
+            sorted(items, key=lambda i: (i.period_end_date, i.statement_type, i.line_item))
+        )
 

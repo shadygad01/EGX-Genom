@@ -39,7 +39,13 @@ export function TopBar() {
 
   const hasFailures = (status?.failed ?? 0) > 0;
   const runDate = status?.pipeline_run_date ?? null;
-  const priceDate = holdings?.price_dates?.latest ?? null;
+  // Same rule as the holdings table: when the published artifact predates the
+  // price-date block, read the dates off the rows rather than falling back to
+  // the run date, which would put "today" over older prices.
+  const priceDate =
+    holdings?.price_dates?.latest ??
+    holdings?.rows?.map((row) => row.price_date).filter((value): value is string => Boolean(value)).sort().pop() ??
+    null;
   const dataDate = priceDate && runDate ? (priceDate < runDate ? priceDate : runDate) : (priceDate ?? runDate);
   const pricesBehindSession = (holdings?.price_dates?.holdings_behind_last_session ?? 0) > 0;
   const titleKey = PAGE_TITLE_KEYS[location.pathname];

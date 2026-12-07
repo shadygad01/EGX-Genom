@@ -29,7 +29,8 @@
   "topbar": {
     "nominal": "Nominal",
     "degraded": "Degraded",
-    "dataAsOf": "Data as of {{time}}"
+    "dataAsOf": "Data as of {{time}}",
+    "pricesBehindSession": "The newest price the source has published is {{date}}, not the last session's close."
   },
   "language": {
     "toggleLabel": "Language",

@@ -29,7 +29,8 @@
   "topbar": {
     "nominal": "طبيعي",
     "degraded": "متدهور",
-    "dataAsOf": "البيانات حتى {{time}}"
+    "dataAsOf": "البيانات حتى {{time}}",
+    "pricesBehindSession": "أحدث سعر نشره المصدر هو {{date}}، وليس إغلاق آخر جلسة."
   },
   "language": {
     "toggleLabel": "اللغة",
@@ -72,11 +73,31 @@
     "abstain": "امتناع"
   },
   "enums": {
-    "horizon": { "micro": "قصير المدى", "swing": "متوسط المدى", "investment": "طويل المدى" },
-    "readinessStatus": { "ready": "جاهز", "degraded": "متدهور", "blocked": "محظور" },
-    "decision": { "researchable": "قابل للبحث", "abstain": "امتناع" },
-    "knowledgeStatus": { "promoted": "معتمد", "monitoring": "قيد المراقبة", "retired": "متقاعد" },
-    "geneStatus": { "promoted": "معتمد", "monitoring": "قيد المراقبة", "replaced": "مستبدل", "retired": "متقاعد" },
+    "horizon": {
+      "micro": "قصير المدى",
+      "swing": "متوسط المدى",
+      "investment": "طويل المدى"
+    },
+    "readinessStatus": {
+      "ready": "جاهز",
+      "degraded": "متدهور",
+      "blocked": "محظور"
+    },
+    "decision": {
+      "researchable": "قابل للبحث",
+      "abstain": "امتناع"
+    },
+    "knowledgeStatus": {
+      "promoted": "معتمد",
+      "monitoring": "قيد المراقبة",
+      "retired": "متقاعد"
+    },
+    "geneStatus": {
+      "promoted": "معتمد",
+      "monitoring": "قيد المراقبة",
+      "replaced": "مستبدل",
+      "retired": "متقاعد"
+    },
     "eventType": {
       "corporate": "مؤسسي",
       "macroeconomic": "اقتصاد كلي",
@@ -85,7 +106,12 @@
       "technical": "فني",
       "news": "إخباري"
     },
-    "eventSeverity": { "low": "منخفض", "medium": "متوسط", "high": "مرتفع", "critical": "حرج" },
+    "eventSeverity": {
+      "low": "منخفض",
+      "medium": "متوسط",
+      "high": "مرتفع",
+      "critical": "حرج"
+    },
     "eventStatus": {
       "pending": "معلّق",
       "confirmed": "مؤكد",
@@ -114,8 +140,17 @@
       "trusted": "موثوق",
       "core": "أساسي"
     },
-    "healthStatus": { "unknown": "غير معروف", "healthy": "سليم", "degraded": "متدهور", "down": "متعطل" },
-    "activationStatus": { "active": "نشط", "paused": "متوقف مؤقتًا", "retired": "متقاعد" },
+    "healthStatus": {
+      "unknown": "غير معروف",
+      "healthy": "سليم",
+      "degraded": "متدهور",
+      "down": "متعطل"
+    },
+    "activationStatus": {
+      "active": "نشط",
+      "paused": "متوقف مؤقتًا",
+      "retired": "متقاعد"
+    },
     "capabilityStrategyOutcome": {
       "succeeded": "نجح",
       "reused": "أُعيد استخدامه",
@@ -123,7 +158,12 @@
       "failed": "فشل",
       "skipped": "تم التخطي"
     },
-    "stageStatus": { "succeeded": "نجح", "partial": "جزئي", "failed": "فشل", "skipped": "تم التخطي" },
+    "stageStatus": {
+      "succeeded": "نجح",
+      "partial": "جزئي",
+      "failed": "فشل",
+      "skipped": "تم التخطي"
+    },
     "stageName": {
       "entrypoint": "نقطة الدخول",
       "source_registry": "سجل المصادر",
@@ -194,8 +234,15 @@
       "causally_precedes": "يسبق سببيًا",
       "part_of": "جزء من"
     },
-    "periodType": { "annual": "سنوي", "quarterly": "ربع سنوي" },
-    "executionMode": { "mock": "محاكاة", "live": "مباشر", "replay": "إعادة تشغيل" },
+    "periodType": {
+      "annual": "سنوي",
+      "quarterly": "ربع سنوي"
+    },
+    "executionMode": {
+      "mock": "محاكاة",
+      "live": "مباشر",
+      "replay": "إعادة تشغيل"
+    },
     "collectorStatus": {
       "collected": "تم الجمع",
       "degraded": "متدهور",
@@ -243,8 +290,16 @@
       "balance_sheet": "الميزانية العمومية",
       "cash_flow": "قائمة التدفقات النقدية"
     },
-    "marketTrend": { "bullish": "صاعد", "bearish": "هابط", "neutral": "محايد" },
-    "volatilityLevel": { "low": "منخفض", "elevated": "مرتفع نسبيًا", "high": "مرتفع" },
+    "marketTrend": {
+      "bullish": "صاعد",
+      "bearish": "هابط",
+      "neutral": "محايد"
+    },
+    "volatilityLevel": {
+      "low": "منخفض",
+      "elevated": "مرتفع نسبيًا",
+      "high": "مرتفع"
+    },
     "warningCategory": {
       "broken_thesis": "فرضية منهارة",
       "macro_risk_increased": "ارتفاع المخاطر الكلية",

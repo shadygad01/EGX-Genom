@@ -21,22 +21,27 @@ const PAGE_TITLE_KEYS: Record<string, string> = {
 /** Global status strip -- pipeline health, always visible, so a portfolio
  * manager never wonders whether what they're reading is stale.
  *
- * `status.pipeline_run_date` is the research/decision data's as-of date
- * (`_latest_successful_as_of()` on the backend), not the automation's own
- * execution timestamp (`status.generated_at`) -- on a real EGX
- * non-trading day (Fri/Sat) the pipeline can run successfully today and
- * still honestly report yesterday's date here, since there is no new
- * trading session to reflect. The label says "Data as of", not "Last
- * run", specifically so this reads as current market data, not a stalled
- * automation (AD-67 made this scenario reachable in production; a prior
- * "Last cycle" label read as exactly that false alarm). */
+ * The date shown is the oldest input this page depends on, and it is printed
+ * as an absolute date rather than "today". `status.pipeline_run_date` is the
+ * research/decision data's as-of date, not the automation's execution
+ * timestamp, and it can legitimately be yesterday on a non-trading day. But a
+ * pipeline that ran today can still be carrying prices from an earlier
+ * session -- the source has not published the latest close -- and a green
+ * "Data as of today" above three-day-old prices is a lie in the one place a
+ * reader looks first. So when the published price date is older than the run
+ * date, the badge shows the price date and turns to the warning state. */
 export function TopBar() {
   const { t } = useTranslation("common");
-  const { formatRelativeToNow } = useFormatters();
+  const { formatDate } = useFormatters();
   const location = useLocation();
   const { data: status } = useArtifact((p) => p.getSystemStatus());
+  const { data: holdings } = useArtifact((p) => p.getHoldingsValuation());
 
   const hasFailures = (status?.failed ?? 0) > 0;
+  const runDate = status?.pipeline_run_date ?? null;
+  const priceDate = holdings?.price_dates?.latest ?? null;
+  const dataDate = priceDate && runDate ? (priceDate < runDate ? priceDate : runDate) : (priceDate ?? runDate);
+  const pricesBehindSession = (holdings?.price_dates?.holdings_behind_last_session ?? 0) > 0;
   const titleKey = PAGE_TITLE_KEYS[location.pathname];
   const title = titleKey
     ? t(titleKey)
@@ -50,12 +55,21 @@ export function TopBar() {
       <div className={styles.status}>
         {status && (
           <>
-            <Badge variant={hasFailures ? "warning" : "positive"} dot>
+            <Badge variant={hasFailures || pricesBehindSession ? "warning" : "positive"} dot>
               {hasFailures ? t("topbar.degraded") : t("topbar.nominal")}
             </Badge>
-            <span className={styles.timestamp}>
-              {t("topbar.dataAsOf", { time: formatRelativeToNow(status.pipeline_run_date) })}
-            </span>
+            {dataDate && (
+              <span
+                className={styles.timestamp}
+                title={
+                  pricesBehindSession
+                    ? t("topbar.pricesBehindSession", { date: priceDate ?? dataDate })
+                    : undefined
+                }
+              >
+                {t("topbar.dataAsOf", { time: formatDate(dataDate) })}
+              </span>
+            )}
           </>
         )}
         <LanguageToggle />

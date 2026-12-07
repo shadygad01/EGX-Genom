@@ -154,6 +154,12 @@ def build_holdings_valuation(
         fair = metrics.weighted_fair_value if metrics else None
         bear = metrics.bear_case if metrics else None
         bull = metrics.bull_case if metrics else None
+        # A published value whose own model range spans more than 2x is a wide
+        # range, and the row must say so: +48% against a 13-32 range is not the
+        # same claim as +48% against a 19-22 range.
+        range_width = (bull / bear) if bear and bull and bear > 0 else None
+        if range_width is not None and range_width > 2.0:
+            reasons.append(f"wide_range:{range_width:.1f}x")
         position = _position_vs_range(price, bear, bull)
         margin_of_safety = (
             round((fair - price) / fair * 100, 1) if fair and price else None
@@ -200,6 +206,7 @@ def build_holdings_valuation(
                 "bull_case": bull,
                 "margin_of_safety_pct": margin_of_safety,
                 "position_vs_model_range": position,
+                "range_width": round(range_width, 2) if range_width else None,
                 "models_used": metrics.included_models if metrics else [],
                 "statement_currency": metrics.statement_currency if metrics else None,
                 "quality": quality,

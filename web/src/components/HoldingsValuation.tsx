@@ -51,24 +51,29 @@ export function HoldingsValuation() {
     );
   }
 
+  // A published artifact can be older than this bundle (a code deploy lands
+  // before the next pipeline run), so every price-date field is optional and
+  // the table falls back to the run date rather than failing to render.
+  const priceDates = data.price_dates ?? null;
+
   return (
     <Card
       title={t("holdingsValuation.title")}
       subtitle={t("holdingsValuation.subtitle", {
-        from: data.price_dates.earliest ?? "—",
-        to: data.price_dates.latest ?? "—",
-        priced: data.price_dates.holdings_priced,
-        session: data.price_dates.last_session,
+        from: priceDates?.earliest ?? data.as_of,
+        to: priceDates?.latest ?? data.as_of,
+        priced: priceDates?.holdings_priced ?? data.rows.length,
+        session: priceDates?.last_session ?? data.as_of,
         pe: data.market_multiples.price_to_earnings ?? "—",
         pb: data.market_multiples.price_to_book ?? "—",
       })}
     >
-      {data.price_dates.holdings_behind_last_session > 0 && (
+      {priceDates !== null && priceDates.holdings_behind_last_session > 0 && (
         <p className={styles.warning}>
           {t("holdingsValuation.priceLag", {
-            count: data.price_dates.holdings_behind_last_session,
-            priced: data.price_dates.holdings_priced,
-            session: data.price_dates.last_session,
+            count: priceDates.holdings_behind_last_session,
+            priced: priceDates.holdings_priced,
+            session: priceDates.last_session,
           })}
         </p>
       )}

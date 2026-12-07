@@ -1391,8 +1391,10 @@ export interface HoldingsValuationReport {
     price_to_book: number | null;
   };
   holdings_source: string | null;
-  /** What session the prices actually come from, independent of the run date. */
-  price_dates: {
+  /** What session the prices actually come from, independent of the run date.
+   * Optional because a deploy can publish this code before the artifact that
+   * carries the field: the table must still render in that window. */
+  price_dates?: {
     last_session: string;
     earliest: string | null;
     latest: string | null;

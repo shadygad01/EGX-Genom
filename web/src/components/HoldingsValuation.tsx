@@ -55,11 +55,23 @@ export function HoldingsValuation() {
     <Card
       title={t("holdingsValuation.title")}
       subtitle={t("holdingsValuation.subtitle", {
-        date: data.as_of,
+        from: data.price_dates.earliest ?? "—",
+        to: data.price_dates.latest ?? "—",
+        priced: data.price_dates.holdings_priced,
+        session: data.price_dates.last_session,
         pe: data.market_multiples.price_to_earnings ?? "—",
         pb: data.market_multiples.price_to_book ?? "—",
       })}
     >
+      {data.price_dates.holdings_behind_last_session > 0 && (
+        <p className={styles.warning}>
+          {t("holdingsValuation.priceLag", {
+            count: data.price_dates.holdings_behind_last_session,
+            priced: data.price_dates.holdings_priced,
+            session: data.price_dates.last_session,
+          })}
+        </p>
+      )}
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
@@ -116,10 +128,19 @@ export function HoldingsValuation() {
                   )}
                 </td>
                 <td>
-                  {percent(row.margin_of_safety_pct)}
-                  {row.position_vs_model_range && (
+                  {row.fair_value !== null && percent(row.margin_of_safety_pct)}
+                  {row.fair_value !== null && row.position_vs_model_range && (
                     <Badge variant={POSITION_VARIANT[row.position_vs_model_range]}>
                       {t(`holdingsValuation.position.${row.position_vs_model_range}`)}
+                    </Badge>
+                  )}
+                  {/* A withheld row has no margin to report. Saying where the
+                      price sits inside the model range is the honest thing
+                      that column can still say, worded so it cannot be read as
+                      a margin of safety. */}
+                  {row.fair_value === null && row.price_position_vs_model_range && (
+                    <Badge variant={POSITION_VARIANT[row.price_position_vs_model_range]}>
+                      {t(`holdingsValuation.pricePosition.${row.price_position_vs_model_range}`)}
                     </Badge>
                   )}
                 </td>

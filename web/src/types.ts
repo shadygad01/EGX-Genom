@@ -1370,6 +1370,10 @@ export interface HoldingsValuationRow {
   bull_case: number | null;
   margin_of_safety_pct: number | null;
   position_vs_model_range: "below_model_range" | "inside_model_range" | "above_model_range" | null;
+  /** Set only on a withheld row: where the price sits inside the model range. */
+  price_position_vs_model_range: "below_model_range" | "inside_model_range" | "above_model_range" | null;
+  /** False when the price predates the last completed EGX session's close. */
+  price_is_last_session: boolean;
   models_used: string[];
   statement_currency: string | null;
   quality: "ok" | "partial" | "insufficient";
@@ -1387,5 +1391,13 @@ export interface HoldingsValuationReport {
     price_to_book: number | null;
   };
   holdings_source: string | null;
+  /** What session the prices actually come from, independent of the run date. */
+  price_dates: {
+    last_session: string;
+    earliest: string | null;
+    latest: string | null;
+    holdings_behind_last_session: number;
+    holdings_priced: number;
+  };
   rows: HoldingsValuationRow[];
 }

@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import csv
 import json
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from statistics import median
+from zoneinfo import ZoneInfo
 
 from agx_research.financials.provider import FinancialStatementProvider
 from agx_research.market_memory.state import MarketState
@@ -26,9 +27,12 @@ from agx_research.valuation import FairValueEngine, compute_valuation_metrics
 
 DEFAULT_HOLDINGS_PATH = Path(__file__).resolve().parents[3] / "data" / "holdings.json"
 
-# A price older than this many calendar days cannot anchor a valuation: EGX
-# trades Sunday-Thursday, so a week covers a normal holiday cluster.
-STALE_PRICE_DAYS = 7
+# EGX trades Sunday-Thursday and settles at 14:30 Cairo. A price older than the
+# last completed session is not "today's close", whatever the run date says, so
+# the row says which session its price is actually from.
+_CAIRO = ZoneInfo("Africa/Cairo")
+_MARKET_CLOSE = time(14, 30)
+_TRADING_WEEKDAYS = {6, 0, 1, 2, 3}  # Sun..Thu, Monday=0
 
 # Relative-model calibration. The engine's own sector table is a generic
 # developed-market default; using the EGX universe's own current medians keeps
@@ -91,6 +95,23 @@ def market_multiples_from_readiness(
     return (round(median(price_earnings), 2), 11.0, round(median(price_book), 2))
 
 
+def last_completed_session(now: datetime | None = None) -> date:
+    """The most recent EGX session whose close has already passed.
+
+    Before the 14:30 close, or on a Friday/Saturday, yesterday's session is the
+    newest one whose close exists -- so a price from that session is current,
+    and a price older than it is genuinely behind.
+    """
+    local = (now or datetime.now(_CAIRO)).astimezone(_CAIRO)
+    day = local.date()
+    closed_today = local.weekday() in _TRADING_WEEKDAYS and local.time() >= _MARKET_CLOSE
+    if not closed_today:
+        day -= timedelta(days=1)
+    while day.weekday() not in _TRADING_WEEKDAYS:
+        day -= timedelta(days=1)
+    return day
+
+
 def _position_vs_range(
     price: float | None, bear: float | None, bull: float | None
 ) -> str | None:
@@ -112,6 +133,7 @@ def build_holdings_valuation(
     *,
     price_currency: str = "EGP",
     fx_to_price_currency: float | None = None,
+    now: datetime | None = None,
     fx_rate_date: str | None = None,
     as_of: date | None = None,
 ) -> dict:
@@ -119,6 +141,7 @@ def build_holdings_valuation(
     as_of = as_of or market_state.as_of
     snapshot = market_state.dataset_snapshot
     multiples = market_multiples_from_readiness(readiness_rows)
+    last_session = last_completed_session(now)
     rows: list[dict] = []
 
     for holding in holdings_config.get("holdings", []):
@@ -128,6 +151,9 @@ def build_holdings_valuation(
         price = latest_bar.close if latest_bar else None
         price_date = latest_bar.trade_date.isoformat() if latest_bar else None
         stale_days = (as_of - latest_bar.trade_date).days if latest_bar else None
+        behind_sessions = (
+            (last_session - latest_bar.trade_date).days if latest_bar else None
+        )
 
         reasons: list[str] = []
         metrics = None
@@ -148,10 +174,12 @@ def build_holdings_valuation(
             )
             reasons.extend(metrics.unavailable_reasons)
 
-        if stale_days is None:
-            pass
-        elif stale_days > STALE_PRICE_DAYS:
-            reasons.append(f"price_stale:{stale_days}d")
+        if behind_sessions is None:
+            reasons.append("no_price_date")
+        elif behind_sessions > 0:
+            # Not "old in a week" -- older than the last session whose close
+            # exists, which is what makes the price not today's close.
+            reasons.append(f"price_not_last_session:{behind_sessions}d")
 
         fair = metrics.weighted_fair_value if metrics else None
         bear = metrics.bear_case if metrics else None
@@ -207,7 +235,12 @@ def build_holdings_valuation(
                 "bear_case": bear,
                 "bull_case": bull,
                 "margin_of_safety_pct": margin_of_safety,
-                "position_vs_model_range": position,
+                "position_vs_model_range": position if fair is not None else None,
+                # A withheld row still has a price and a model range; saying
+                # "inside range" next to no value reads as a buy signal, so the
+                # withheld case gets its own field and its own wording.
+                "price_position_vs_model_range": position if fair is None else None,
+                "price_is_last_session": (behind_sessions == 0) if behind_sessions is not None else None,
                 "range_width": round(range_width, 2) if range_width else None,
                 "models_used": metrics.included_models if metrics else [],
                 "statement_currency": metrics.statement_currency if metrics else None,
@@ -255,5 +288,20 @@ def build_holdings_valuation(
             "price_to_book": multiples[2] if multiples else None,
         },
         "holdings_source": holdings_config.get("source"),
+        "price_dates": {
+            "last_session": last_session.isoformat(),
+            "earliest": min(
+                (row["price_date"] for row in ranked if row["price_date"]), default=None
+            ),
+            "latest": max(
+                (row["price_date"] for row in ranked if row["price_date"]), default=None
+            ),
+            "holdings_behind_last_session": sum(
+                1
+                for row in ranked
+                if row["price_date"] and row["price_is_last_session"] is False
+            ),
+            "holdings_priced": sum(1 for row in ranked if row["price_date"]),
+        },
         "rows": ranked,
     }

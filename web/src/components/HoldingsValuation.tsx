@@ -52,29 +52,51 @@ export function HoldingsValuation() {
   }
 
   // A published artifact can be older than this bundle (a code deploy lands
-  // before the next pipeline run), so every price-date field is optional and
-  // the table falls back to the run date rather than failing to render.
+  // before the next pipeline run), so every price-date field is optional. When
+  // the artifact predates the block, the dates come from the rows' own price
+  // dates -- which the table already shows per row -- never from the run date,
+  // because a run date printed over older prices is exactly the false claim
+  // this table exists to avoid.
   const priceDates = data.price_dates ?? null;
+  const rowPriceDates = data.rows
+    .map((row: HoldingsValuationRow) => row.price_date)
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  const priceFrom = priceDates?.earliest ?? rowPriceDates[0] ?? null;
+  const priceTo = priceDates?.latest ?? rowPriceDates[rowPriceDates.length - 1] ?? null;
+  const pricedCount = priceDates?.holdings_priced ?? rowPriceDates.length;
+  const lastSession = priceDates?.last_session ?? priceTo ?? data.as_of;
+  const behindSession = priceDates
+    ? priceDates.holdings_behind_last_session
+    : data.rows.filter(
+        (row: HoldingsValuationRow) => row.price_date !== null && row.price_date < data.as_of,
+      ).length;
 
   return (
     <Card
       title={t("holdingsValuation.title")}
       subtitle={t("holdingsValuation.subtitle", {
-        from: priceDates?.earliest ?? data.as_of,
-        to: priceDates?.latest ?? data.as_of,
-        priced: priceDates?.holdings_priced ?? data.rows.length,
-        session: priceDates?.last_session ?? data.as_of,
+        from: priceFrom ?? "—",
+        to: priceTo ?? "—",
+        priced: pricedCount,
+        session: lastSession,
         pe: data.market_multiples.price_to_earnings ?? "—",
         pb: data.market_multiples.price_to_book ?? "—",
       })}
     >
-      {priceDates !== null && priceDates.holdings_behind_last_session > 0 && (
+      {behindSession > 0 && (
         <p className={styles.warning}>
-          {t("holdingsValuation.priceLag", {
-            count: priceDates.holdings_behind_last_session,
-            priced: priceDates.holdings_priced,
-            session: priceDates.last_session,
-          })}
+          {priceDates
+            ? t("holdingsValuation.priceLag", {
+                count: behindSession,
+                priced: pricedCount,
+                session: lastSession,
+              })
+            : t("holdingsValuation.priceLagRunDate", {
+                count: behindSession,
+                priced: pricedCount,
+                date: data.as_of,
+              })}
         </p>
       )}
       <div className={styles.tableWrap}>

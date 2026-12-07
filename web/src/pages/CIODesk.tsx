@@ -5,6 +5,7 @@ import { Badge, type BadgeVariant } from "../components/primitives/Badge";
 import { Card } from "../components/primitives/Card";
 import { DataTable } from "../components/primitives/DataTable";
 import { Disclaimer } from "../components/primitives/Disclaimer";
+import { HoldingsValuation } from "../components/HoldingsValuation";
 import { Meter } from "../components/primitives/Meter";
 import { Section } from "../components/primitives/Section";
 import { StatTile } from "../components/primitives/StatTile";
@@ -202,6 +203,10 @@ export function CIODesk() {
   return (
     <>
       <Disclaimer />
+
+      {/* The investor's own book first: it is the only table on this page
+          that describes his actual money rather than the model portfolio. */}
+      <HoldingsValuation />
 
       <Card title={t("marketRegime.title")} subtitle={t("marketRegime.subtitle")}>
         {regime.loading && <LoadingState rows={1} />}

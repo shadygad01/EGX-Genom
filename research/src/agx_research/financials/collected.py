@@ -17,7 +17,7 @@ from pathlib import Path
 
 from agx_research.financials.provider import FinancialStatementProvider
 from agx_research.financials.schema import FinancialStatementLineItem
-from agx_research.financials.units import normalise_units
+from agx_research.financials.units import normalise_units, reconcile_period_units
 
 
 class CollectedFinancialStatementProvider(FinancialStatementProvider):
@@ -53,7 +53,13 @@ class CollectedFinancialStatementProvider(FinancialStatementProvider):
         # Sources disagree on a statement's scale from one period to the next
         # (see financials.units); normalising here means every consumer --
         # valuation, fair value, readiness -- sees one unit per company.
-        return normalise_units(
-            sorted(items, key=lambda i: (i.period_end_date, i.statement_type, i.line_item))
+        ordered = sorted(
+            items, key=lambda i: (i.period_end_date, i.statement_type, i.line_item)
         )
+        # Two distinct scale defects, in this order: a period reported at a
+        # different prefix than the company's own history (normalise_units),
+        # then line items inside one period written at different prefixes from
+        # each other (reconcile_period_units). Both are "undo a prefix", never
+        # "invent a value".
+        return reconcile_period_units(normalise_units(ordered))
 

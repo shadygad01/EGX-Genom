@@ -52,5 +52,37 @@
     "supportingEvidence": "Supporting evidence",
     "none": "None recorded.",
     "viewCase": "View full Investment Case"
+  },
+  "holdingsValuation": {
+    "title": "Your holdings: value and margin",
+    "subtitle": "Prices and valuation for your 11 stocks as of {{date}}. Market reference multiples: P/E {{pe}}, P/B {{pb}}. The fair value is a range from named models, not a price target.",
+    "emptyTitle": "No valuation table published yet",
+    "emptyDetail": "This table is published by the first full run after your holdings list is added.",
+    "assumed": "assumed weight",
+    "assumedWeight": "The share count for this stock is not available, so its weight is sized at the average of the known positions, not from your ledger.",
+    "withheld": "withheld",
+    "note": "Every figure is either a reported number (price, book value per share, EPS, dividends) or a named model output. Where the data cannot support a value, or the models disagree by more than 3x, the fair value is withheld and the reason shown instead of a confident number the evidence does not support. Rows are ranked by margin of safety.",
+    "columns": {
+      "rank": "Rank",
+      "holding": "Holding",
+      "price": "Price",
+      "weight": "Weight",
+      "pe": "P/E",
+      "pb": "P/B",
+      "yield": "Yield",
+      "fairValue": "Fair value / range",
+      "marginOfSafety": "Margin of safety",
+      "quality": "Data quality"
+    },
+    "position": {
+      "below_model_range": "below range",
+      "inside_model_range": "inside range",
+      "above_model_range": "above range"
+    },
+    "quality": {
+      "ok": "complete",
+      "partial": "partial",
+      "insufficient": "insufficient"
+    }
   }
 }

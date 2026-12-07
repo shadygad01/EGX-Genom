@@ -38,6 +38,7 @@ import type {
   MissionStatus,
   MonitoringWarningsReport,
   Pattern,
+  HoldingsValuationReport,
   PortfolioSummaryReport,
   PositionAwareDecision,
   PositionInput,
@@ -152,6 +153,9 @@ export interface DashboardDataProvider {
   // CIO Desk artifacts: the autonomous, position-unaware model portfolio's
   // summary, monitoring warnings, and investment committee agreement.
   getPortfolioSummary(): Promise<PortfolioSummaryReport | null>;
+  // Per-holding valuation for the investor's own book: reported facts, a
+  // model fair-value range, and an explicit data-quality flag per row.
+  getHoldingsValuation(): Promise<HoldingsValuationReport | null>;
   getWarnings(): Promise<MonitoringWarningsReport | null>;
   getCommitteeSummary(): Promise<CommitteeSummaryReport | null>;
 

@@ -12,6 +12,16 @@ from statistics import median
 from pydantic import BaseModel, Field
 
 from agx_research.financials.provider import FinancialStatementProvider
+from agx_research.financials.units import normalise_currency_code
+
+# Models that actually price a business from its own economics. P/B is
+# excluded from the core set because it is ROE-blind -- applied to a company
+# earning 54% on equity it says 6.97 while the earnings models say 31.79 -- and
+# DDM only means something for a stable payer, so both stay as reference
+# outputs rather than entering the average unless nothing else is computable.
+CORE_MODELS: tuple[str, ...] = ("dcf", "residual_income", "earnings_power", "pe")
+CORE_MIN_MODELS = 2
+CORE_MAX_SPREAD = 2.5
 
 MODEL_WEIGHTS = {
     "dcf": 0.30, "ddm": 0.10, "residual_income": 0.15,
@@ -122,7 +132,27 @@ class FairValueEngine:
         self.provider = provider
         self.assumptions = assumptions or ValuationAssumptions()
 
-    def value(self, ticker: str, as_of: date, *, sector: str | None = None) -> FairValueResult | None:
+    def value(
+        self,
+        ticker: str,
+        as_of: date,
+        *,
+        sector: str | None = None,
+        fx_to_price_currency: float | None = None,
+        price_currency: str = "EGP",
+        beta: float | None = None,
+        diagnostics: dict | None = None,
+        market_multiples: tuple[float, float, float] | None = None,
+    ) -> FairValueResult | None:
+        """Point-in-time fair value per share, in `price_currency`.
+
+        `fx_to_price_currency` converts one unit of the statements' own
+        currency into the price's currency (e.g. EGP per USD). A reporter
+        whose statements are not in the price currency is refused outright
+        when no rate is supplied: a per-share value in USD printed against an
+        EGP price is off by the whole exchange rate, which is exactly how
+        ORAS produced a "fair value" of 1.45 against a 761 EGP quote.
+        """
         items = self.provider.get_line_items(ticker, as_of - timedelta(days=1100), as_of)
         # A current market snapshot (P/E, market cap, beta) is useful for
         # relative valuation, but it is not a reporting period and must never
@@ -146,10 +176,38 @@ class FairValueEngine:
             row["dividend"] = row.get("dividend_per_share")
         forecasts = _forecast(rows, self.assumptions)
         a = self.assumptions
+        # Each issuer's own collected beta when the source published one --
+        # the shared 1.0 default applied one discount rate to a utility and to
+        # a leveraged real-estate developer alike, which moves a residual
+        # income value more than any operating fact does.
+        if beta is not None and 0.1 <= beta <= 3.0:
+            a = a.model_copy(update={"beta": beta})
         shares = _latest(rows, "shares")
+        if not shares:
+            # The only share count most sources publish is a market SNAPSHOT
+            # row, and SNAPSHOT rows are (correctly) excluded from the
+            # statement history above. Without this fallback `shares` is None
+            # for most of Shady's holdings, which silently disabled five of the
+            # seven models (DCF, residual income, earnings power, EV/EBITDA,
+            # P/B) and left only DDM and P/E -- below the three-model floor, so
+            # the engine abstained on the whole portfolio.
+            snapshot_shares = [
+                item
+                for item in items
+                if item.period_type.upper() == "SNAPSHOT"
+                and item.line_item == "shares_outstanding"
+                and item.value > 0
+            ]
+            if snapshot_shares:
+                shares = max(snapshot_shares, key=lambda item: item.period_end_date).value
         cash, debt = _latest(rows, "cash") or 0.0, _latest(rows, "debt")
         ke = a.risk_free_rate + a.beta * a.equity_risk_premium
-        pe, ev_ebitda, pb = _multiples(sector)
+        # `market_multiples` (P/E, EV/EBITDA, P/B) lets the caller calibrate the
+        # relative models to the market the company actually trades in. The
+        # module's own SECTOR_MULTIPLES table is a generic developed-market
+        # default; applied to the EGX it made every quality name look 30-50%
+        # overvalued purely because EGX names trade at a premium to that table.
+        pe, ev_ebitda, pb = market_multiples or _multiples(sector)
         results: dict[str, float | None] = {name: None for name in MODEL_WEIGHTS}
         # DDM and P/E are already per-share models (dividend-per-share and
         # EPS are per-share figures by definition) -- many real issuer
@@ -199,13 +257,66 @@ class FairValueEngine:
                 results["ev_ebitda"] = (ebitda * ev_ebitda + cash - (debt or 0)) / shares
             if equity and equity > 0:
                 results["pb"] = equity / shares * pb
+        # Currency: a per-share result inherits the statements' currency. When
+        # that is not the price's currency the value must be converted with a
+        # stated rate or withheld entirely.
+        statement_currencies = [
+            code
+            for code in (
+                normalise_currency_code(item.currency) for item in reported_items
+            )
+            if code is not None
+        ]
+        statement_currency = (
+            max(sorted(set(statement_currencies)), key=statement_currencies.count)
+            if statement_currencies
+            else price_currency
+        )
+        if statement_currency != price_currency:
+            if not fx_to_price_currency or fx_to_price_currency <= 0:
+                if diagnostics is not None:
+                    diagnostics.update(reason="currency_mismatch", statement_currency=statement_currency)
+                return None
+            results = {
+                name: (value * fx_to_price_currency if value is not None else None)
+                for name, value in results.items()
+            }
         candidates = {name: value for name, value in results.items() if value and value > 0}
-        if len(candidates) < 3:
-            return None
-        midpoint = median(candidates.values())
-        included = {name: value for name, value in candidates.items() if midpoint / 3 <= value <= midpoint * 3}
-        if len(included) < 3:
-            return None
+        core = {name: value for name, value in candidates.items() if name in CORE_MODELS}
+        included: dict[str, float] = {}
+        if len(core) >= CORE_MIN_MODELS:
+            core_spread = max(core.values()) / min(core.values())
+            if core_spread <= CORE_MAX_SPREAD:
+                # The earnings-based models agree with each other: price the
+                # business from them alone rather than diluting them with a
+                # book multiple that ignores returns on equity, or a dividend
+                # model that only means something for a stable payer.
+                included = core
+        if not included:
+            if len(candidates) < 3:
+                if diagnostics is not None:
+                    diagnostics.update(
+                        reason="insufficient_models",
+                        computable_models=sorted(candidates),
+                        model_values={name: (round(value, 4) if value else None) for name, value in results.items()},
+                        required_models=3,
+                    )
+                return None
+            midpoint = median(candidates.values())
+            included = {
+                name: value
+                for name, value in candidates.items()
+                if midpoint / 3 <= value <= midpoint * 3
+            }
+            if len(included) < 3:
+                if diagnostics is not None:
+                    diagnostics.update(
+                        reason="models_disagree",
+                        computable_models=sorted(candidates),
+                        model_values={name: (round(value, 4) if value else None) for name, value in results.items()},
+                        required_models=3,
+                    )
+                return None
         weight = sum(MODEL_WEIGHTS[name] for name in included)
         fair = sum(MODEL_WEIGHTS[name] * value for name, value in included.items()) / weight
         bear = max(min(included.values()), fair * 0.60)

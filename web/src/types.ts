@@ -1340,3 +1340,52 @@ export interface ShadowFundHistory {
   nav_series: ShadowFundNavPoint[];
   transactions: ShadowFundTransaction[];
 }
+
+/** One row of the per-holding valuation table (`holdings_valuation.json`).
+ * Every value is either a reported figure or a named model output; `null`
+ * always means "not established from the data", never zero. */
+export interface HoldingsValuationRow {
+  ticker: string;
+  name_ar: string | null;
+  name_en: string | null;
+  rank: number;
+  shares: number | null;
+  average_cost: number | null;
+  cost_basis: number | null;
+  weight_source: "ledger" | "assumed" | "unknown";
+  weight_pct: number | null;
+  price: number | null;
+  price_date: string | null;
+  price_age_days: number | null;
+  market_value: number | null;
+  market_value_assumed?: number | null;
+  book_value_per_share: number | null;
+  earnings_per_share: number | null;
+  dividend_per_share: number | null;
+  price_to_book: number | null;
+  price_to_earnings: number | null;
+  dividend_yield_pct: number | null;
+  fair_value: number | null;
+  bear_case: number | null;
+  bull_case: number | null;
+  margin_of_safety_pct: number | null;
+  position_vs_model_range: "below_model_range" | "inside_model_range" | "above_model_range" | null;
+  models_used: string[];
+  statement_currency: string | null;
+  quality: "ok" | "partial" | "insufficient";
+  quality_reasons: string[];
+}
+
+export interface HoldingsValuationReport {
+  as_of: string;
+  price_currency: string;
+  fx_to_egp: number | null;
+  fx_rate_date: string | null;
+  market_multiples: {
+    price_to_earnings: number | null;
+    ev_to_ebitda: number | null;
+    price_to_book: number | null;
+  };
+  holdings_source: string | null;
+  rows: HoldingsValuationRow[];
+}

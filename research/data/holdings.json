@@ -1,0 +1,16 @@
+{
+  "source": "Shady's ledger: share count at average cost for six positions (supplied 2026-12-07). Share counts for TMGH, ORHD, PHAR, ORWE and ABUK are not available, so their weights are marked assumed and sized at the average of the known positions.",
+  "holdings": [
+    {"ticker": "EAST", "name_ar": "الشرقية للدخان", "name_en": "Eastern Company", "shares": 414, "average_cost": 35.08, "weight_source": "ledger"},
+    {"ticker": "TMGH", "name_ar": "طلعت مصطفى", "name_en": "Talaat Moustafa Group", "shares": null, "average_cost": null, "weight_source": "assumed"},
+    {"ticker": "IRON", "name_ar": "الحديد والصلب المصرية", "name_en": "Egyptian Iron & Steel", "shares": 56, "average_cost": 29.83, "weight_source": "ledger"},
+    {"ticker": "ORAS", "name_ar": "أوراسكوم كونستراكشون", "name_en": "Orascom Construction", "shares": 9, "average_cost": 419.90, "weight_source": "ledger"},
+    {"ticker": "ORHD", "name_ar": "أوراسكوم للتنمية مصر", "name_en": "Orascom Development Egypt", "shares": null, "average_cost": null, "weight_source": "assumed"},
+    {"ticker": "ARCC", "name_ar": "الأسمنت العربية", "name_en": "Arabian Cement Company", "shares": 42, "average_cost": 47.61, "weight_source": "ledger"},
+    {"ticker": "CSAG", "name_ar": "وكالات الملاحة القنالية", "name_en": "Canal Shipping Agencies", "shares": 224, "average_cost": 29.99, "weight_source": "ledger"},
+    {"ticker": "PHAR", "name_ar": "إيبيكو", "name_en": "Egyptian International Pharmaceutical Industries", "shares": null, "average_cost": null, "weight_source": "assumed"},
+    {"ticker": "ORWE", "name_ar": "النساجون الشرقيون", "name_en": "Oriental Weavers", "shares": null, "average_cost": null, "weight_source": "assumed"},
+    {"ticker": "ABUK", "name_ar": "أبو قير للأسمدة", "name_en": "Abu Qir Fertilizers", "shares": null, "average_cost": null, "weight_source": "assumed"},
+    {"ticker": "COMI", "name_ar": "البنك التجاري الدولي", "name_en": "Commercial International Bank", "shares": 94, "average_cost": 126.84, "weight_source": "ledger"}
+  ]
+}

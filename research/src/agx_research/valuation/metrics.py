@@ -152,9 +152,9 @@ def compute_valuation_metrics(
         if statement_currencies
         else price_currency
     )
+    reasons: list[str] = []
     if statement_currency != price_currency and not fx_to_price_currency:
         reasons.append("currency_mismatch")
-    reasons: list[str] = []
     enterprise_value = (
         market_cap + debt - cash
         if market_cap is not None and debt is not None and cash is not None

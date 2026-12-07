@@ -143,6 +143,7 @@ class FairValueEngine:
         beta: float | None = None,
         diagnostics: dict | None = None,
         market_multiples: tuple[float, float, float] | None = None,
+        prefer_core_models: bool = False,
     ) -> FairValueResult | None:
         """Point-in-time fair value per share, in `price_currency`.
 
@@ -282,7 +283,14 @@ class FairValueEngine:
                 for name, value in results.items()
             }
         candidates = {name: value for name, value in results.items() if value and value > 0}
-        core = {name: value for name, value in candidates.items() if name in CORE_MODELS}
+        # Opt-in: only the per-holding table prices a business from the
+        # economics-only model set. Every other consumer keeps the original
+        # blend, so this change cannot silently move a number on another page.
+        core = (
+            {name: value for name, value in candidates.items() if name in CORE_MODELS}
+            if prefer_core_models
+            else {}
+        )
         included: dict[str, float] = {}
         if len(core) >= CORE_MIN_MODELS:
             core_spread = max(core.values()) / min(core.values())

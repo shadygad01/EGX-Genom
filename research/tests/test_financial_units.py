@@ -101,7 +101,7 @@ class _Provider:
 
 
 class _NoFairValue:
-    def value(self, ticker, as_of, sector=None):
+    def value(self, ticker, as_of, sector=None, **_kwargs):
         return None
 
 

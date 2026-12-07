@@ -97,6 +97,8 @@ def compute_valuation_metrics(
     sector: str | None = None,
     fx_to_price_currency: float | None = None,
     price_currency: str = "EGP",
+    prefer_core_models: bool = False,
+    prefer_reported_pe: bool = False,
 ) -> ValuationMetrics:
     items = provider.get_line_items(ticker, as_of - timedelta(days=3000), as_of)
     reported_items = [
@@ -141,6 +143,7 @@ def compute_valuation_metrics(
         price_currency=price_currency,
         beta=values["market_beta"],
         diagnostics=fair_diagnostics,
+        prefer_core_models=prefer_core_models,
     )
     statement_currencies = [
         normalise_currency_code(item.currency)
@@ -210,7 +213,10 @@ def compute_valuation_metrics(
         "market_pe",
         (
             current_price / earnings_per_share
-            if current_price and earnings_per_share and earnings_per_share > 0
+            if prefer_reported_pe
+            and current_price
+            and earnings_per_share
+            and earnings_per_share > 0
             else values["market_pe"]
         ),
         reasons,

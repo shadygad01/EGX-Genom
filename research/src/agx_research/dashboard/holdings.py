@@ -143,6 +143,8 @@ def build_holdings_valuation(
                 sector=market_state.sectors.get(ticker),
                 fx_to_price_currency=fx_to_price_currency,
                 price_currency=price_currency,
+                prefer_core_models=True,
+                prefer_reported_pe=True,
             )
             reasons.extend(metrics.unavailable_reasons)
 

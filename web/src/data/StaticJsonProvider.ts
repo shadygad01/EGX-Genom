@@ -12,6 +12,7 @@ import type {
   DashboardMetrics,
   DashboardSystemStatus,
   DecisionReadiness,
+  HoldingsValuationReport,
   ResearchCandidate,
   DecisionPerformanceSummary,
   DecisionRecord,
@@ -173,6 +174,10 @@ export class StaticJsonProvider implements DashboardDataProvider {
 
   getAcquisitionDecisions(): Promise<AcquisitionDecision[]> {
     return fetchList<AcquisitionDecision>("acquisition_decisions.json");
+  }
+
+  getHoldingsValuation(): Promise<HoldingsValuationReport | null> {
+    return fetchObject<HoldingsValuationReport>("holdings_valuation.json");
   }
 
   getDecisionReadiness(): Promise<DecisionReadiness[]> {

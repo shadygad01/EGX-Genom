@@ -229,6 +229,12 @@ export class ApiProvider implements DashboardDataProvider {
     return fetchJson<ArtifactPublicationManifest | null>("/manifest");
   }
 
+  // The HTTP API does not serve the investor's holdings table yet; the
+  // static publication is the only producer, so this is honestly null here.
+  getHoldingsValuation(): Promise<import("../types").HoldingsValuationReport | null> {
+    return Promise.resolve(null);
+  }
+
   getMacroSnapshot(): Promise<import("./DataProvider").MacroSnapshot | null> {
     return fetchJson<import("./DataProvider").MacroSnapshot | null>("/macro-snapshot");
   }

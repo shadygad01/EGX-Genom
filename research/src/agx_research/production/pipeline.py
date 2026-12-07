@@ -79,6 +79,11 @@ from agx_research.methodology import MethodologyRegistry, seed_methodology_regis
 from agx_research.collectors.service import CollectionRunResult, CollectionService
 from agx_research.dashboard.committee_summary import build_committee_summary
 from agx_research.dashboard.export import ARTIFACT_FILENAMES, write_dashboard_artifacts
+from agx_research.dashboard.holdings import (
+    build_holdings_valuation,
+    load_fx_to_egp,
+    load_holdings,
+)
 from agx_research.dashboard.manifest import ArtifactPublicationManifest, build_manifest
 from agx_research.dashboard.monitoring import build_warnings
 from agx_research.dashboard.portfolio_summary import build_portfolio_summary
@@ -1315,6 +1320,30 @@ class ProductionPipeline:
             json.dumps(decision_readiness, indent=2, sort_keys=True) + "\n"
         )
         counts["decision_readiness.json"] = len(decision_readiness)
+
+        # Per-holding valuation table: the only artifact aimed at the real
+        # investor rather than at the autonomous model portfolio. Built from
+        # the same readiness rows (for the universe's own multiple medians) and
+        # the same fair-value engine, so it can never disagree with the rest of
+        # the bundle about a ticker's inputs.
+        holdings_valuation: dict = {}
+        holdings_config = load_holdings()
+        if as_of is not None and holdings_config.get("holdings"):
+            fx_rate, fx_rate_date = load_fx_to_egp(self.data_dir)
+            holdings_valuation = build_holdings_valuation(
+                market_state_for_breadth,
+                CollectedFinancialStatementProvider(self.data_dir),
+                FairValueEngine(CollectedFinancialStatementProvider(self.data_dir)),
+                holdings_config,
+                decision_readiness_rows,
+                fx_to_price_currency=fx_rate,
+                fx_rate_date=fx_rate_date,
+                as_of=as_of,
+            )
+        (dashboard_out / "holdings_valuation.json").write_text(
+            json.dumps(holdings_valuation, indent=2, sort_keys=True) + "\n"
+        )
+        counts["holdings_valuation.json"] = len(holdings_valuation.get("rows", []))
 
         research_candidates = [candidate.model_dump(mode="json") for candidate in build_research_candidates(decision_readiness_rows)]
         (dashboard_out / "research_candidates.json").write_text(

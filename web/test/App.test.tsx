@@ -47,6 +47,7 @@ function fakeProvider(overrides: Partial<DashboardDataProvider> = {}): Dashboard
     getShadowFund: async () => null,
     getShadowFundHistory: async () => ({ nav_series: [], transactions: [] }),
     getArtifactManifest: async () => null,
+    getHoldingsValuation: async () => null,
     postDecisions: async () => [],
     postCapitalAllocation: async () => ({
       as_of: "2026-07-22",

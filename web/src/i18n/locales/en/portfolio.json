@@ -55,7 +55,7 @@
   },
   "holdingsValuation": {
     "title": "Your holdings: value and margin",
-    "subtitle": "Prices and valuation for your 11 stocks as of {{date}}. Market reference multiples: P/E {{pe}}, P/B {{pb}}. The fair value is a range from named models, not a price target.",
+    "subtitle": "Prices {{from}} to {{to}} for your {{priced}} stocks, last completed EGX session {{session}}. Market reference multiples: P/E {{pe}}, P/B {{pb}}. The fair value is a range from named models, not a price target.",
     "emptyTitle": "No valuation table published yet",
     "emptyDetail": "This table is published by the first full run after your holdings list is added.",
     "assumed": "assumed weight",
@@ -83,6 +83,12 @@
       "ok": "complete",
       "partial": "partial",
       "insufficient": "insufficient"
+    },
+    "priceLag": "{{count}} of {{priced}} prices predate the {{session}} close: the source has not published that session's bar yet, so those rows are not today's close.",
+    "pricePosition": {
+      "below_model_range": "price below range",
+      "inside_model_range": "price inside range",
+      "above_model_range": "price above range"
     }
   }
 }

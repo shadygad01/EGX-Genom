@@ -49,3 +49,14 @@
   opacity: 0.7;
   font-size: 0.8rem;
 }
+
+/* The price-date warning sits above the table because the table's own claim
+   ("as of <run date>") is only true when the prices are actually that fresh. */
+.warning {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-warning, #b7791f);
+  background: var(--color-warning-surface, #fdf6e3);
+  font-size: 12px;
+  line-height: 1.5;
+}

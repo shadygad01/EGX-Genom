@@ -13,7 +13,7 @@ import html
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,25 @@ from agx_research.data.schemas import CorporateEvent, PriceBar
 
 _CAIRO = ZoneInfo("Africa/Cairo")
 _MARKET_CLOSE = time(14, 30)
+_TRADING_WEEKDAYS = {6, 0, 1, 2, 3}  # Sun..Thu, Monday=0
+
+
+def last_completed_session(now: datetime) -> date:
+    """Newest EGX session whose close has already passed.
+
+    The historical legs (Yahoo, StockAnalysis) publish today's bar only after
+    the exchange settles it, so before that the newest usable close is the
+    previous session's. Judging staleness against this date instead of a
+    three-day window is what lets the post-close snapshot leg fill a close the
+    history legs have not published yet.
+    """
+    local = now.astimezone(_CAIRO)
+    day = local.date()
+    if not (local.weekday() in _TRADING_WEEKDAYS and local.time() >= _MARKET_CLOSE):
+        day -= timedelta(days=1)
+    while day.weekday() not in _TRADING_WEEKDAYS:
+        day -= timedelta(days=1)
+    return day
 _NUMBER = r"-?(?:\d+(?:\.\d*)?|\.\d+)"
 _SA_ROW = re.compile(
     rf"\{{a:(?P<adjusted>{_NUMBER}),c:(?P<close>{_NUMBER}),"
@@ -105,6 +124,16 @@ class EgxCompositePriceCollector(Collector):
         except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
             return None
 
+    @staticmethod
+    def _latest_stockanalysis_date(payload: str) -> date | None:
+        dates = []
+        for match in _SA_ROW.finditer(payload):
+            try:
+                dates.append(date.fromisoformat(match["date"]))
+            except ValueError:
+                continue
+        return max(dates) if dates else None
+
     def _fetch_symbol(self, ticker: str, now: datetime) -> list[RawDocument]:
         documents: list[RawDocument] = []
         yahoo_latest = None
@@ -115,16 +144,21 @@ class EgxCompositePriceCollector(Collector):
             documents.append(self._document("yahoo", ticker, url, payload))
 
         stock = self._try_fetch(ticker, "stockanalysis", self.stockanalysis_urls(ticker))
+        stock_latest = None
         if stock:
             url, payload = stock
+            stock_latest = self._latest_stockanalysis_date(payload)
             documents.append(self._document("stockanalysis", ticker, url, payload))
 
         # Mubasher exposes an intraday snapshot, not a dated historical API.
-        # Only infer today's trading date after the Sun-Thu session closes,
-        # and only when Yahoo is missing/stale and StockAnalysis is absent.
-        stale_yahoo = yahoo_latest is None or (now.date() - yahoo_latest).days > 3
+        # Use it after the Sun-Thu close whenever neither history leg has the
+        # last completed session yet -- that is exactly the window in which a
+        # table claiming "today" would otherwise show a two-day-old close.
+        session = last_completed_session(now)
+        stale_yahoo = yahoo_latest is None or yahoo_latest < session
+        stale_stock = stock_latest is None or stock_latest < session
         market_closed = now.weekday() in {6, 0, 1, 2, 3} and now.time() >= _MARKET_CLOSE
-        if stock is None and stale_yahoo and market_closed:
+        if stale_yahoo and stale_stock and market_closed:
             mubasher = self._try_fetch(ticker, "mubasher", (self.mubasher_url(ticker),))
             if mubasher:
                 url, payload = mubasher

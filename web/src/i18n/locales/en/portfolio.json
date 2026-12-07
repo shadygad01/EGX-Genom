@@ -89,6 +89,7 @@
       "below_model_range": "price below range",
       "inside_model_range": "price inside range",
       "above_model_range": "price above range"
-    }
+    },
+    "priceLagRunDate": "{{count}} of {{priced}} prices are older than {{date}}, the date this run was built on: the source had not published a later close when it was written, so those rows are not that day's close."
   }
 }

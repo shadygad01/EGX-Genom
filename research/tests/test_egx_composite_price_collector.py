@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from agx_research.collectors.egx_prices import EgxCompositePriceCollector
+from agx_research.collectors.egx_prices import EgxCompositePriceCollector, _stockanalysis_columns
 from agx_research.collectors.fetcher import HttpFetcher
 from agx_research.collectors.raw import RawDocumentRepository
 from agx_research.collectors.service import CollectionService
@@ -70,6 +70,10 @@ STOCK_PAYLOAD = """<script>data:[
 {a:68,c:68,h:69,l:67,o:67.5,t:"2026-07-25",v:111000,ch:.5}
 ],created_at:"now"</script>"""
 
+# Captured from the live page on 2026-12-08, when StockAnalysis replaced its
+# per-row history objects with one columnar block. Columns are newest-first.
+STOCK_COLUMNS_PAYLOAD = """<script>self.__next_f.push([1,"cols:["t","o","h","l","c","v"],v:[["2026-12-07","2026-12-06"],[72.45,69.02],[72.6,72.7],[70.75,68.05],[70.83,72.45],[1163160,2912923]]"])</script>"""
+
 MUBASHER_PAYLOAD = """
 <div class="market-summary__last-price">15.47</div>
 <div>Open</div><div class="market-summary__block-number">15.46</div>
@@ -133,6 +137,67 @@ def test_stockanalysis_overwrites_yahoo_overlap_when_materialized(tmp_path: Path
     assert result.documents_fetched == 2
     assert "2026-07-26,70.0,72.0,69.0,71.5,123456" in csv_text
     assert "2026-07-25,67.5,69.0,67.0,68.0,111000" in csv_text
+
+
+def test_parse_stockanalysis_columnar_history_block():
+    """The 2026-12-08 columnar page shape must produce the same bars as the old rows."""
+    ticker = "COMI"
+    fetcher = MappingFetcher(
+        {
+            EgxCompositePriceCollector.yahoo_url(ticker): yahoo_payload(),
+            EgxCompositePriceCollector.stockanalysis_urls(ticker)[0]: STOCK_COLUMNS_PAYLOAD,
+        }
+    )
+    collector = EgxCompositePriceCollector(
+        price_spec(),
+        [ticker],
+        fetcher=fetcher,
+        now=lambda: datetime(2026, 12, 8, 9, 0, tzinfo=CAIRO),
+    )
+    documents = collector.fetch()
+    stock = next(d for d in documents if "provider=stockanalysis" in d.original_url)
+    bars = sorted(collector.parse(stock).price_bars, key=lambda bar: bar.trade_date)
+    assert [(bar.trade_date, bar.open, bar.close, bar.volume) for bar in bars] == [
+        (date(2026, 12, 6), 69.02, 72.45, 2912923),
+        (date(2026, 12, 7), 72.45, 70.83, 1163160),
+    ]
+
+
+def test_parse_stockanalysis_keeps_the_object_rows_when_both_shapes_are_present():
+    """The old shape stays the first attempt, so a page carrying both never double-counts."""
+    ticker = "COMI"
+    fetcher = MappingFetcher(
+        {
+            EgxCompositePriceCollector.yahoo_url(ticker): yahoo_payload(),
+            EgxCompositePriceCollector.stockanalysis_urls(ticker)[0]: (
+                STOCK_PAYLOAD + STOCK_COLUMNS_PAYLOAD
+            ),
+        }
+    )
+    collector = EgxCompositePriceCollector(
+        price_spec(),
+        [ticker],
+        fetcher=fetcher,
+        now=lambda: datetime(2026, 12, 8, 9, 0, tzinfo=CAIRO),
+    )
+    documents = collector.fetch()
+    stock = next(d for d in documents if "provider=stockanalysis" in d.original_url)
+    bars = collector.parse(stock).price_bars
+    assert sorted(bar.trade_date for bar in bars) == [date(2026, 7, 25), date(2026, 7, 26)]
+
+
+def test_latest_stockanalysis_date_reads_the_columnar_block():
+    assert EgxCompositePriceCollector._latest_stockanalysis_date(STOCK_COLUMNS_PAYLOAD) == date(
+        2026, 12, 7
+    )
+
+
+def test_columnar_stockanalysis_close_is_not_the_previous_close():
+    """The quote block's cl is the prior close; only the c column is that session's close."""
+    columns = _stockanalysis_columns(STOCK_COLUMNS_PAYLOAD)
+    assert columns is not None
+    dates, _opens, _highs, _lows, closes, _volumes = columns
+    assert dict(zip(dates, closes, strict=True))["2026-12-07"] == 70.83
 
 
 def test_per_ticker_fallback_reaches_mubasher_after_close():

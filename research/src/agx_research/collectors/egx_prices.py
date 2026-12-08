@@ -43,6 +43,55 @@ def last_completed_session(now: datetime) -> date:
         day -= timedelta(days=1)
     return day
 _NUMBER = r"-?(?:\d+(?:\.\d*)?|\.\d+)"
+_SA_TABLE_KEY = 'cols:["t","o","h","l","c","v"],v:'
+
+
+def _stockanalysis_columns(payload: str) -> list[list] | None:
+    """Return the columnar history block as [dates, open, high, low, close, volume].
+
+    StockAnalysis served one object per history row until 2026-12-08, when the
+    same data started arriving as a single ``cols``/``v`` block whose columns
+    are newest-first. The block is plain JSON, so it is located by
+    bracket-matching and decoded whole rather than pattern-matched field by
+    field: that keeps the parse independent of key order, whitespace and the
+    next cosmetic change to the page.
+    """
+    index = payload.find(_SA_TABLE_KEY)
+    if index < 0:
+        return None
+    start = payload.find("[", index + len(_SA_TABLE_KEY))
+    if start < 0:
+        return None
+    depth = 0
+    in_string = False
+    escaped = False
+    for position in range(start, len(payload)):
+        character = payload[position]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character == "[":
+            depth += 1
+        elif character == "]":
+            depth -= 1
+            if depth == 0:
+                try:
+                    columns = json.loads(payload[start : position + 1])
+                except json.JSONDecodeError:
+                    return None
+                if isinstance(columns, list) and len(columns) == 6:
+                    return columns
+                return None
+    return None
+
+
 _SA_ROW = re.compile(
     rf"\{{a:(?P<adjusted>{_NUMBER}),c:(?P<close>{_NUMBER}),"
     rf"h:(?P<high>{_NUMBER}),l:(?P<low>{_NUMBER}),o:(?P<open>{_NUMBER}),"
@@ -132,6 +181,14 @@ class EgxCompositePriceCollector(Collector):
                 dates.append(date.fromisoformat(match["date"]))
             except ValueError:
                 continue
+        if not dates:
+            columns = _stockanalysis_columns(payload)
+            if columns:
+                for raw_date in columns[0]:
+                    try:
+                        dates.append(date.fromisoformat(str(raw_date)))
+                    except ValueError:
+                        continue
         return max(dates) if dates else None
 
     def _fetch_symbol(self, ticker: str, now: datetime) -> list[RawDocument]:
@@ -271,6 +328,9 @@ class EgxCompositePriceCollector(Collector):
 
     @staticmethod
     def _parse_stockanalysis(document: RawDocument, ticker: str, batch: CollectionBatch) -> None:
+        # The per-row object shape is kept as the first attempt on purpose: it
+        # is what every archived document and every recorded fixture uses, and
+        # it must keep parsing even if the columnar block disappears again.
         for match in _SA_ROW.finditer(document.content_text):
             try:
                 batch.price_bars.append(
@@ -286,6 +346,26 @@ class EgxCompositePriceCollector(Collector):
                 )
             except ValueError:
                 continue
+        if batch.price_bars:
+            return
+        columns = _stockanalysis_columns(document.content_text)
+        if columns:
+            dates, opens, highs, lows, closes, volumes = columns
+            for index, raw_date in enumerate(dates):
+                try:
+                    batch.price_bars.append(
+                        PriceBar(
+                            ticker=ticker,
+                            trade_date=date.fromisoformat(str(raw_date)),
+                            open=float(opens[index]),
+                            high=float(highs[index]),
+                            low=float(lows[index]),
+                            close=float(closes[index]),
+                            volume=int(float(volumes[index])),
+                        )
+                    )
+                except (IndexError, TypeError, ValueError):
+                    continue
         if not batch.price_bars:
             batch.parse_warnings.append("StockAnalysis embedded history rows were not found.")
 

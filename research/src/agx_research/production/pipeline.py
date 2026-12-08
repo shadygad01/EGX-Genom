@@ -712,12 +712,30 @@ class ProductionPipeline:
         fetcher = HttpFetcher(timeout_seconds=LIVE_HTTP_TIMEOUT_SECONDS)
         raw_archive = RawArchive(self.data_dir / "raw_archive")
 
+        # A holding outside the index universe still needs a price. IRON is
+        # owned but is not one of the 101 constituents, so the price legs were
+        # never asked for it and the page could only say "no price series"
+        # while the sources served 127 rows of it. The price legs get the
+        # union; the universe itself is untouched, so this adds nothing to
+        # coverage, breadth or the rankings.
+        universe_tickers = self._tickers(self._run_as_of)
+        holding_tickers = {
+            holding["ticker"]
+            for holding in load_holdings().get("holdings", [])
+            if holding.get("ticker")
+        }
+        price_tickers = sorted(set(universe_tickers) | holding_tickers)
+
         def factory(source_id: str, spec):
             return build_live_collector(
                 source_id,
                 spec,
                 fetcher=fetcher,
-                tickers=self._tickers(self._run_as_of),
+                tickers=(
+                    price_tickers
+                    if source_id in {"egx_price_composite", "egx_official_prices"}
+                    else universe_tickers
+                ),
                 companies=self._ticker_companies(self._run_as_of),
                 archive=raw_archive,
             )
@@ -1341,6 +1359,14 @@ class ProductionPipeline:
                 fx_rate_date=fx_rate_date,
                 as_of=as_of,
                 price_conflicts=load_price_conflicts(self.data_dir),
+                extra_prices={
+                    holding["ticker"]: LocalCsvDataProvider(self.data_dir).get_price_history(
+                        holding["ticker"],
+                        as_of - timedelta(days=400),
+                        as_of,
+                    )
+                    for holding in holdings_config.get("holdings", [])
+                },
             )
         (dashboard_out / "holdings_valuation.json").write_text(
             json.dumps(holdings_valuation, indent=2, sort_keys=True) + "\n"

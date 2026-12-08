@@ -164,10 +164,14 @@ class HttpFetcher:
             return None
         return parser.can_fetch(_USER_AGENT, url)
 
-    def fetch_text(self, url: str, spec: SourceSpec) -> str:
-        return self.fetch_bytes(url, spec).decode("utf-8", errors="replace")
+    def fetch_text(
+        self, url: str, spec: SourceSpec, *, headers: dict[str, str] | None = None
+    ) -> str:
+        return self.fetch_bytes(url, spec, headers=headers).decode("utf-8", errors="replace")
 
-    def fetch_bytes(self, url: str, spec: SourceSpec) -> bytes:
+    def fetch_bytes(
+        self, url: str, spec: SourceSpec, *, headers: dict[str, str] | None = None
+    ) -> bytes:
         if self.respect_robots and not self._robots_allows(url):
             raise FetchDisallowed(f"robots.txt disallows {url}")
 
@@ -191,7 +195,8 @@ class HttpFetcher:
                     time.sleep(next_allowed - now)
             try:
                 request = urllib.request.Request(
-                    _encode_request_url(url), headers={"User-Agent": _USER_AGENT}
+                    _encode_request_url(url),
+                    headers={"User-Agent": _USER_AGENT, **(headers or {})},
                 )
                 request_started_at = time.monotonic()
                 with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:

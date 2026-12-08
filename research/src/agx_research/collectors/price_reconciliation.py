@@ -34,9 +34,18 @@ from statistics import median
 PRICE_SOURCE_PRECEDENCE: tuple[str, ...] = (
     "egx_bff",
     "stockanalysis",
-    "yahoo",
+    "yahoo_finance",
     "mubasher",
 )
+
+# The collection service passes each leg's registry id, while a collector may
+# name its own leg more briefly in metadata; both spellings have to rank the
+# same, or a leg silently falls to the end of the order.
+SOURCE_ALIASES: dict[str, str] = {
+    "yahoo": "yahoo_finance",
+    "egx": "egx_bff",
+    "bff": "egx_bff",
+}
 
 # Two sources reporting the same session's official close should agree to the
 # piaster. A 2% band is wide enough that rounding and a last-trade-versus-close
@@ -95,8 +104,9 @@ class SessionChoice:
 
 
 def _precedence(source: str) -> int:
+    canonical = SOURCE_ALIASES.get(source, source)
     try:
-        return PRICE_SOURCE_PRECEDENCE.index(source)
+        return PRICE_SOURCE_PRECEDENCE.index(canonical)
     except ValueError:
         return len(PRICE_SOURCE_PRECEDENCE)
 

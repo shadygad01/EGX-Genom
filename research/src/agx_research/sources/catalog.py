@@ -998,6 +998,30 @@ def seed_sources() -> list[SourceSpec]:
             ]
         ],
         _spec(
+            id="egx_bff",
+            name="EGX market watch (exchange BFF)",
+            category=SourceCategory.MARKET_DATA,
+            access_method=AccessMethod.JSON_API,
+            status=SourceStatus.DISABLED,
+            reliability_score=0.95,
+            freshness_score=1.0,
+            conflict_priority=90,
+            supported_entities=["EGX listed tickers (reuters <TICKER>.CA)"],
+            integrated_via="egx_price_composite",
+            integrated_capabilities=["price_data"],
+            notes=(
+                "The exchange's own market-watch endpoint: one JSON document for the whole "
+                "market, with closePrice per ticker stamped by the exchange's writeTime "
+                "(15:35 Cairo, about an hour after the close). It reproduced every verified "
+                "2026-12-07 close exactly and already carried 2026-12-08 for all eleven "
+                "holdings at 15:35 that day, which is why it is the primary price leg. "
+                "Undocumented and fragile: fetched once per run, never polled, and its "
+                "failure is tolerated by falling back to the historical legs. This id "
+                "records the leg's role inside egx_price_composite rather than a standalone "
+                "collector, so it is disabled as a separate work item."
+            ),
+        ),
+        _spec(
             id="mubasher",
             name="Mubasher",
             category=SourceCategory.NEWS,

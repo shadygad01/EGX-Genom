@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from agx_research.collectors.price_reconciliation import (
     DISAGREEMENT_BAND,
+    _precedence,
     PRICE_SOURCE_PRECEDENCE,
     REASON_NO_CANDIDATE,
     REASON_SOURCE_DISAGREEMENT,
@@ -103,7 +104,12 @@ def test_rounding_never_trips_the_gate():
 
 
 def test_precedence_order_is_the_one_the_owner_set():
-    assert PRICE_SOURCE_PRECEDENCE == ("egx_bff", "stockanalysis", "yahoo", "mubasher")
+    # Registry ids, which is what the collection service passes per document.
+    assert PRICE_SOURCE_PRECEDENCE == ("egx_bff", "stockanalysis", "yahoo_finance", "mubasher")
+
+
+def test_a_legs_short_name_ranks_the_same_as_its_registry_id():
+    assert _precedence("yahoo") == _precedence("yahoo_finance")
 
 
 def test_conflict_record_carries_the_numbers_needed_to_audit_it():

@@ -165,3 +165,59 @@ def test_a_refused_session_is_removed_from_an_existing_series(tmp_path):
     rows = read_rows(tmp_path)
     assert list(rows) == ["2026-12-06"]
     assert float(rows["2026-12-06"]["close"]) == 740.0
+
+
+class MultiSessionCollector(MultiProviderCollector):
+    """One document per provider, each carrying several sessions' bars."""
+
+    def __init__(self, spec, documents: dict[str, tuple[str, list[PriceBar]]], fetcher=None):
+        super().__init__(spec, {}, fetcher)
+        self._docs = documents
+
+    def fetch(self) -> list[RawDocument]:
+        return [
+            build_raw_document(
+                source_id=self.spec.id,
+                collector=self.name,
+                collector_version=self.version,
+                original_url=url,
+                content_text=f"content for {url}",
+                schema_version=self.spec.schema_version,
+                license=self.spec.license,
+            )
+            for url in sorted(self._docs)
+        ]
+
+    def parse(self, document: RawDocument) -> CollectionBatch:
+        _, bars = self._docs[document.original_url]
+        return CollectionBatch(
+            source_id=self.spec.id, raw_document_id=document.id, price_bars=list(bars)
+        )
+
+    def provider_for_document(self, document: RawDocument) -> str:
+        provider, _ = self._docs[document.original_url]
+        return provider
+
+
+def test_an_older_session_that_disagrees_keeps_the_top_source_rather_than_vanishing(tmp_path):
+    # Yahoo's sparse history disagrees with StockAnalysis on almost every
+    # overlapping month. Only the newest session may be withheld; older rows
+    # keep the highest-precedence source instead of being deleted from history.
+    collector = MultiSessionCollector(
+        make_spec(),
+        {
+            "https://x/stockanalysis": (
+                "stockanalysis",
+                [bar(749.90, date(2026, 12, 6)), bar(750.0, date(2026, 12, 7))],
+            ),
+            "https://x/yahoo": ("yahoo", [bar(71.05, date(2026, 12, 6))]),
+        },
+    )
+
+    CollectionService(tmp_path, min_confidence=0.5).run(collector, expected_records=1)
+
+    rows = read_rows(tmp_path)
+    assert list(rows) == ["2026-12-06", "2026-12-07"]
+    assert float(rows["2026-12-06"]["close"]) == 749.90
+    assert float(rows["2026-12-07"]["close"]) == 750.0
+    assert not (tmp_path / "prices" / "source_conflicts.json").exists()

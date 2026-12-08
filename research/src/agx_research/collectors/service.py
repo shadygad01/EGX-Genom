@@ -38,6 +38,8 @@ from pathlib import Path
 from agx_research.collectors.base import Collector
 from agx_research.collectors.provenance_index import ProvenanceIndexRepository
 from agx_research.collectors.price_reconciliation import (
+    PRICE_SOURCE_PRECEDENCE,
+    SOURCE_ALIASES,
     reconcile_session,
 )
 from agx_research.collectors.quality import QualityAssessment, assess_quality
@@ -734,10 +736,39 @@ class CollectionService:
         conflicts: list[dict] = []
         for ticker in sorted(price_candidates):
             chosen: list = []
-            for session in sorted(price_candidates[ticker]):
+            sessions = sorted(price_candidates[ticker])
+            # Only the newest session decides what the page publishes. An older
+            # session whose sources disagree keeps the highest-precedence value
+            # instead: Yahoo's sparse history disagrees with StockAnalysis on
+            # nearly every overlapping month (checked live 2026-12-09), so
+            # refusing those would delete real published history to protect a
+            # number the page never shows.
+            newest_session = sessions[-1] if sessions else None
+            for session in sessions:
                 by_source = price_candidates[ticker][session]
                 values = {source: entry[0].close for source, entry in by_source.items()}
                 choice = reconcile_session(ticker, session, values)
+                if not choice.accepted and session != newest_session:
+                    canonical = {name: SOURCE_ALIASES.get(name, name) for name in values}
+                    fallback_source = min(
+                        values,
+                        key=lambda name: (
+                            PRICE_SOURCE_PRECEDENCE.index(canonical[name])
+                            if canonical[name] in PRICE_SOURCE_PRECEDENCE
+                            else len(PRICE_SOURCE_PRECEDENCE)
+                        ),
+                    )
+                    bar, collector, document = by_source[fallback_source]
+                    chosen.append((bar, collector, document))
+                    logger.warning(
+                        "historical session kept from the highest-precedence source: "
+                        "ticker=%s session=%s kept=%s candidates=%s",
+                        ticker,
+                        session,
+                        fallback_source,
+                        values,
+                    )
+                    continue
                 if choice.accepted:
                     bar, collector, document = by_source[choice.source]
                     if choice.dropped:

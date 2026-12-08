@@ -1,10 +1,11 @@
 """Multi-provider EGX daily-price collector.
 
-The collector is intentionally one capability adapter: Yahoo supplies deep
-history, StockAnalysis supplies the recent daily overlap, and Mubasher is a
-post-close snapshot fallback for a symbol that neither historical leg updates.
-Symbols are injected by the production ``UniverseProvider``; this module owns
-no index constituent list.
+The collector is intentionally one capability adapter: the exchange's own
+market-watch feed supplies the official close for the whole market in one
+request, Yahoo supplies deep history, StockAnalysis supplies the recent daily
+overlap, and Mubasher is a post-close snapshot fallback for a symbol that
+neither historical leg updates. Symbols are injected by the production
+``UniverseProvider``; this module owns no index constituent list.
 """
 
 from __future__ import annotations
@@ -23,6 +24,17 @@ from agx_research.data.schemas import CorporateEvent, PriceBar
 
 _CAIRO = ZoneInfo("Africa/Cairo")
 _MARKET_CLOSE = time(14, 30)
+
+# The exchange's own market-watch endpoint: one JSON document for the whole
+# market, carrying closePrice per ticker stamped with the exchange's writeTime
+# (YYYYMMDDHHMM, 15:35 Cairo on a trading day). Undocumented and fragile, so it
+# is fetched once per run and never polled.
+EGX_BFF_MARKET_WATCH = (
+    "https://beta.egx.com.eg/api/bff/egx/market-watch"
+    "?Page=1&PageSize=400&SortBy=value&SortDescending=true"
+)
+EGX_BFF_HEADERS = {"x-egx-bff-request": "1", "Accept": "application/json"}
+_EGX_BFF_CURRENCY = "Egyptian Pound"
 _TRADING_WEEKDAYS = {6, 0, 1, 2, 3}  # Sun..Thu, Monday=0
 
 
@@ -274,13 +286,22 @@ class EgxCompositePriceCollector(Collector):
             now = now.replace(tzinfo=_CAIRO)
         now = now.astimezone(_CAIRO)
 
+        # One request for the whole market, made once per run. Its close is the
+        # exchange's own record for every symbol it lists, which is what makes
+        # the page carry the session on the day it closed rather than a session
+        # behind; a failure here is tolerated and the other legs still run.
+        documents: list[RawDocument] = []
+        market = self._fetch_market_watch()
+        if market is not None:
+            documents.append(market)
+
         # Network latency dominates a 101-symbol run. Fetch a small bounded
         # number of symbols concurrently, then consume futures in Universe
         # order so each ticker's provider overwrite order and the archive are
         # deterministic.
         with ThreadPoolExecutor(max_workers=min(6, max(1, len(self.symbols)))) as executor:
             futures = [executor.submit(self._fetch_symbol, ticker, now) for ticker in self.symbols]
-            documents = [document for future in futures for document in future.result()]
+            documents.extend(document for future in futures for document in future.result())
         if not documents:
             raise RuntimeError(
                 "Every Yahoo, StockAnalysis and eligible Mubasher request failed; "
@@ -298,10 +319,120 @@ class EgxCompositePriceCollector(Collector):
         """Return the registry id of the provider leg that produced a raw document."""
         provider = cls._metadata(document.original_url).get("provider")
         return {
+            "egx_bff": "egx_bff",
             "yahoo": "yahoo_finance",
             "stockanalysis": "stockanalysis",
             "mubasher": "mubasher",
         }.get(provider)
+
+    def _fetch_market_watch(self) -> RawDocument | None:
+        """One request for the whole market, or nothing at all.
+
+        A failure is recorded and skipped: the exchange leg is the primary, not
+        a prerequisite, and the historical legs still run behind it.
+        """
+        url = EGX_BFF_MARKET_WATCH
+        try:
+            try:
+                payload = self.fetcher.fetch_text(url, self.spec, headers=EGX_BFF_HEADERS)
+            except TypeError:
+                # A fetcher that predates header support: the headers are the
+                # only way the endpoint answers, so this leg then simply
+                # fails and the historical legs carry the run.
+                payload = self.fetcher.fetch_text(url, self.spec)
+        except Exception as exc:  # noqa: BLE001 - injected fetchers share no exception base
+            self.fetch_failures.setdefault("MARKET", []).append(
+                f"egx_bff: {type(exc).__name__}: {exc}"
+            )
+            return None
+        return self._document("egx_bff", "MARKET", url, payload)
+
+    @staticmethod
+    def _egx_bff_ticker(row: dict) -> str | None:
+        """The ticker from the row's Reuters code ("COMI.CA")."""
+        reuters = str(row.get("reuters") or "").strip().upper()
+        if reuters.endswith(".CA") and len(reuters) > 3:
+            return reuters[:-3]
+        return None
+
+    @staticmethod
+    def _egx_bff_session(raw) -> date | None:
+        """The session a row belongs to, from writeTime -- never lastTradeDate.
+
+        On 2026-12-08 every one of the eleven holdings carried a closePrice
+        stamped 202612081535 while lastTradeDate still read 2026-12-07, so a
+        parser using the latter would stamp the wrong session for the whole
+        market. A writeTime before the close is an intraday snapshot and is
+        refused: its price is not a close.
+        """
+        text = str(raw or "").strip()
+        if len(text) < 12 or not text[:12].isdigit():
+            return None
+        try:
+            stamp = datetime.strptime(text[:12], "%Y%m%d%H%M").replace(tzinfo=_CAIRO)
+        except ValueError:
+            return None
+        if stamp.time() < _MARKET_CLOSE:
+            return None
+        return stamp.date()
+
+    @staticmethod
+    def _egx_bff_number(raw) -> float | None:
+        try:
+            value = float(str(raw).replace(",", "").strip())
+        except (TypeError, ValueError):
+            return None
+        return value
+
+    def _parse_egx_bff(self, document: RawDocument, batch: CollectionBatch) -> None:
+        try:
+            payload = json.loads(document.content_text)
+        except json.JSONDecodeError:
+            batch.parse_warnings.append("EGX market-watch payload was not JSON.")
+            return
+        rows = payload.get("data") if isinstance(payload, dict) else None
+        rows = rows.get("data") if isinstance(rows, dict) else None
+        if not isinstance(rows, list):
+            batch.parse_warnings.append("EGX market-watch payload carried no data rows.")
+            return
+        now = self._now()
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=_CAIRO)
+        last_session = last_completed_session(now.astimezone(_CAIRO))
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            ticker = self._egx_bff_ticker(row)
+            if ticker is None or ticker not in self.symbols:
+                continue
+            currency = str(row.get("curr") or "").strip()
+            if currency and currency != _EGX_BFF_CURRENCY:
+                batch.parse_warnings.append(
+                    f"{ticker}: exchange row was quoted in {currency}; skipped."
+                )
+                continue
+            session = self._egx_bff_session(row.get("writeTime"))
+            if session is None:
+                batch.parse_warnings.append(
+                    f"{ticker}: exchange row had no post-close writeTime; skipped."
+                )
+                continue
+            if session > last_session:
+                continue
+            close = self._egx_bff_number(row.get("closePrice"))
+            if close is None or close <= 0:
+                continue
+            batch.price_bars.append(
+                PriceBar(
+                    ticker=ticker,
+                    trade_date=session,
+                    open=self._egx_bff_number(row.get("openPrice")) or close,
+                    high=self._egx_bff_number(row.get("high")) or close,
+                    low=self._egx_bff_number(row.get("low")) or close,
+                    close=close,
+                    volume=int(self._egx_bff_number(row.get("volume")) or 0),
+                )
+            )
 
     @staticmethod
     def _parse_yahoo(document: RawDocument, ticker: str, batch: CollectionBatch) -> None:
@@ -496,7 +627,9 @@ class EgxCompositePriceCollector(Collector):
         if not ticker or not provider:
             batch.parse_warnings.append("Provider/ticker provenance metadata is missing.")
             return batch
-        if provider == "yahoo":
+        if provider == "egx_bff":
+            self._parse_egx_bff(document, batch)
+        elif provider == "yahoo":
             self._parse_yahoo(document, ticker, batch)
         elif provider == "stockanalysis":
             self._parse_stockanalysis(document, ticker, batch)

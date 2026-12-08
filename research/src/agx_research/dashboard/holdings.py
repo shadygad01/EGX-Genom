@@ -164,6 +164,7 @@ def build_holdings_valuation(
     fx_rate_date: str | None = None,
     as_of: date | None = None,
     price_conflicts: dict[str, str] | None = None,
+    extra_prices: dict[str, list] | None = None,
 ) -> dict:
     """One row per holding: reported facts, model range, and a quality flag."""
     as_of = as_of or market_state.as_of
@@ -174,7 +175,10 @@ def build_holdings_valuation(
 
     for holding in holdings_config.get("holdings", []):
         ticker = holding["ticker"]
-        prices = snapshot.price_history.get(ticker, [])
+        # The snapshot covers the index universe; a holding outside it (IRON)
+        # has its own series on disk and no entry there, so the caller passes
+        # that series in rather than the row claiming there is no price.
+        prices = snapshot.price_history.get(ticker) or (extra_prices or {}).get(ticker) or []
         latest_bar = max(prices, key=lambda bar: bar.trade_date, default=None)
         price = latest_bar.close if latest_bar else None
         price_date = latest_bar.trade_date.isoformat() if latest_bar else None

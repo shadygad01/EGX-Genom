@@ -132,12 +132,31 @@ jobs:
             fi
             exit 0
           fi
+          # A day counts as done only once a run has SUCCEEDED and was built
+          # after that day's EGX close (14:30 Africa/Cairo). The 05:00 UTC cron
+          # fires at 07:00 local, three hours before the market opens, so it can
+          # only ever see the previous session's closes; letting it satisfy the
+          # whole day made the 14:00 UTC post-close cron skip itself, which is
+          # exactly why every published artifact carried the previous session's
+          # closes (2026-12-08). A pre-open run must never claim the day.
           ALREADY_RAN=$(uv run python -c "
-          from datetime import date
+          from datetime import date, datetime, time, timezone
+          from zoneinfo import ZoneInfo
           from agx_research.runtime.engine import RunRecordRepository, RunStatus
+
+          CAIRO = ZoneInfo('Africa/Cairo')
+          CLOSE = time(14, 30)
+
+          def built_after_close(record):
+              stamp = record.completed_at or record.started_at
+              if stamp.tzinfo is None:
+                  stamp = stamp.replace(tzinfo=timezone.utc)
+              close_at = datetime.combine(record.run_date, CLOSE).replace(tzinfo=CAIRO)
+              return stamp.astimezone(CAIRO) >= close_at
+
           runs = RunRecordRepository('data/production/runs.json').all_latest()
           today = date.today()
-          print('true' if any(r.run_date == today and r.status == RunStatus.SUCCEEDED for r in runs) else 'false')
+          print('true' if any(r.run_date == today and r.status == RunStatus.SUCCEEDED and built_after_close(r) for r in runs) else 'false')
           ")
           echo "already_ran=$ALREADY_RAN" >> "$GITHUB_OUTPUT"
 

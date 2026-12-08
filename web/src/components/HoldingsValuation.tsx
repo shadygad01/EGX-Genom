@@ -38,7 +38,7 @@ function percent(value: number | null | undefined): string {
  * where the data is too weak to publish a value at all. Rows are ranked by
  * margin of safety; a row without one sorts last rather than being hidden. */
 export function HoldingsValuation() {
-  const { t } = useTranslation("portfolio");
+  const { t, i18n } = useTranslation("portfolio");
   const { data, loading, error } = useArtifact((provider) => provider.getHoldingsValuation());
 
   if (loading && !data) return <LoadingState />;
@@ -176,7 +176,17 @@ export function HoldingsValuation() {
                     {t(`holdingsValuation.quality.${row.quality}`)}
                   </Badge>
                   {row.quality_reasons.length > 0 && (
-                    <span className={styles.reasons}>{row.quality_reasons.join(" · ")}</span>
+                    <span className={styles.reasons}>
+                      {row.quality_reasons
+                        .map((reason) => {
+                          // Reason codes are data; the two that carry a fact a
+                          // reader must be able to act on are worded in full,
+                          // and every other code stays as it is.
+                          const key = `holdingsValuation.reasons.${reason.split(":")[0]}`;
+                          return i18n.exists(key) ? t(key) : reason;
+                        })
+                        .join(" · ")}
+                    </span>
                   )}
                 </td>
               </tr>

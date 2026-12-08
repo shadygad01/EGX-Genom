@@ -157,6 +157,12 @@ def build_holdings_valuation(
 
         reasons: list[str] = []
         metrics = None
+        if latest_bar is not None and getattr(latest_bar, "source", None) == (
+            "stockanalysis_quote_prior_close"
+        ):
+            # The close was recovered from the quote page's prior-close field
+            # rather than the ticker's history series; say so on the row.
+            reasons.append("price_from_quote_block")
         if price is None:
             reasons.append("no_price_history")
         else:

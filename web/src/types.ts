@@ -387,6 +387,8 @@ export interface PriceBar {
   low: number;
   close: number;
   volume: number;
+  /** Set when the bar was not produced by the ticker's ordinary history series. */
+  source?: string | null;
 }
 
 export interface CorporateEvent {

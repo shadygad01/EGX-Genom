@@ -53,6 +53,7 @@ class MockDataProvider(DataProvider):
                             low=float(row["low"]),
                             close=float(row["close"]),
                             volume=int(row["volume"]),
+                            source=(row.get("source") or None),
                         )
                     )
         return sorted(bars, key=lambda b: b.trade_date)

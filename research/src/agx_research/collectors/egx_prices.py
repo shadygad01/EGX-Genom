@@ -162,14 +162,21 @@ class EgxCompositePriceCollector(Collector):
             mubasher = self._try_fetch(ticker, "mubasher", (self.mubasher_url(ticker),))
             if mubasher:
                 url, payload = mubasher
+                # The page carries no date of its own, and the snapshot it
+                # serves is the latest trade on the session that has just
+                # closed, so stamp it with that session -- not with the run's
+                # own calendar date, which is a different day for any run after
+                # midnight. The leg is deliberately NOT marked market_complete:
+                # the payload is a quote page, so a settled close is something
+                # this leg cannot attest to, and nothing downstream reads the
+                # flag to soften that claim.
                 documents.append(
                     self._document(
                         "mubasher",
                         ticker,
                         url,
                         payload,
-                        trade_date=now.date().isoformat(),
-                        market_complete="true",
+                        trade_date=session.isoformat(),
                     )
                 )
         return documents

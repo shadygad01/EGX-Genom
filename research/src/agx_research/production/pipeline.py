@@ -83,6 +83,7 @@ from agx_research.dashboard.holdings import (
     build_holdings_valuation,
     load_fx_to_egp,
     load_holdings,
+    load_price_conflicts,
 )
 from agx_research.dashboard.manifest import ArtifactPublicationManifest, build_manifest
 from agx_research.dashboard.monitoring import build_warnings
@@ -1339,6 +1340,7 @@ class ProductionPipeline:
                 fx_to_price_currency=fx_rate,
                 fx_rate_date=fx_rate_date,
                 as_of=as_of,
+                price_conflicts=load_price_conflicts(self.data_dir),
             )
         (dashboard_out / "holdings_valuation.json").write_text(
             json.dumps(holdings_valuation, indent=2, sort_keys=True) + "\n"

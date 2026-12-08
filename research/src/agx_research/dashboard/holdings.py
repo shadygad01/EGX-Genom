@@ -124,6 +124,33 @@ def _position_vs_range(
     return "inside_model_range"
 
 
+def load_price_conflicts(data_dir: Path | str) -> dict[str, str]:
+    """Sessions the collection gate refused, by ticker.
+
+    The gate writes these when a session's sources disagree. A refused session
+    has no row in the price series, so without this the row would silently show
+    an older close instead of saying that the newest session was withheld.
+    """
+    path = Path(data_dir) / "prices" / "source_conflicts.json"
+    if not path.exists():
+        return {}
+    try:
+        records = json.loads(path.read_text(encoding="utf-8")) or []
+    except json.JSONDecodeError:
+        return {}
+    newest: dict[str, str] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        ticker = record.get("ticker")
+        session = record.get("session")
+        if not ticker or not session:
+            continue
+        if ticker not in newest or session > newest[ticker]:
+            newest[ticker] = session
+    return newest
+
+
 def build_holdings_valuation(
     market_state: MarketState,
     financials: FinancialStatementProvider,
@@ -136,6 +163,7 @@ def build_holdings_valuation(
     now: datetime | None = None,
     fx_rate_date: str | None = None,
     as_of: date | None = None,
+    price_conflicts: dict[str, str] | None = None,
 ) -> dict:
     """One row per holding: reported facts, model range, and a quality flag."""
     as_of = as_of or market_state.as_of
@@ -155,6 +183,22 @@ def build_holdings_valuation(
             (last_session - latest_bar.trade_date).days if latest_bar else None
         )
 
+        conflict_session = (price_conflicts or {}).get(ticker)
+        price_conflict = conflict_session is not None and (
+            price_date is None or price_date <= conflict_session
+        )
+        if price_conflict:
+            # The sources for the newest session disagreed and the gate
+            # published none of them. Falling back to the previous session
+            # would put a number on the row that the newest session cannot
+            # support, so the holding is published as unavailable, with the
+            # reason, rather than one session behind without saying why.
+            latest_bar = None
+            price = None
+            price_date = None
+            stale_days = None
+            behind_sessions = None
+
         reasons: list[str] = []
         metrics = None
         if latest_bar is not None and getattr(latest_bar, "source", None) == (
@@ -164,7 +208,9 @@ def build_holdings_valuation(
             # rather than the ticker's history series; say so on the row.
             reasons.append("price_from_quote_block")
         if price is None:
-            reasons.append("no_price_history")
+            reasons.append(
+                "price_source_disagreement" if price_conflict else "no_price_history"
+            )
         else:
             metrics = compute_valuation_metrics(
                 ticker,

@@ -498,7 +498,7 @@
       "type": "object"
     },
     "PriceBar": {
-      "description": "A single daily OHLCV observation for one ticker.",
+      "description": "A single daily OHLCV observation for one ticker.\n\n``source`` names the leg that produced the bar when it is not the ticker's\nordinary history series (for example a close recovered from a quote page's\nprior-close field). It stays None for every ordinary bar, so nothing that\nexisted before this field is affected.",
       "properties": {
         "close": {
           "title": "Close",
@@ -515,6 +515,18 @@
         "open": {
           "title": "Open",
           "type": "number"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
         },
         "ticker": {
           "title": "Ticker",

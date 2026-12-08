@@ -30,12 +30,16 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from agx_research.collectors.base import Collector
 from agx_research.collectors.provenance_index import ProvenanceIndexRepository
+from agx_research.collectors.price_reconciliation import (
+    reconcile_session,
+)
 from agx_research.collectors.quality import QualityAssessment, assess_quality
 from agx_research.collectors.raw import ProcessingStep, RawDocument, RawDocumentRepository
 from agx_research.domain.provenance import Provenance, ProvenanceRef
@@ -47,6 +51,8 @@ from agx_research.sources.health import HealthMonitor
 from agx_research.sources.registry import SourceRegistry
 from agx_research.sources.reputation import SourceMetricsRepository, compute_reputation
 from agx_research.sources.spec import EvidenceTier, SourceSpec
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -148,6 +154,62 @@ def _write_price_bars(
         for date_key in sorted(existing):
             writer.writerow(existing[date_key])
     return len(bars)
+
+
+def _remove_price_bar(data_dir: Path, ticker: str, session: str) -> bool:
+    """Delete one session's row from a ticker's price CSV.
+
+    A session whose sources disagree is removed rather than kept: the file is
+    what every downstream reader treats as the price series, so a rejected
+    number must not survive there for want of a marker.
+    """
+    path = data_dir / "prices" / f"{ticker}.csv"
+    if not path.exists():
+        return False
+    with path.open(newline="", encoding="utf-8") as f:
+        rows = [row for row in csv.DictReader(f)]
+    remaining = [row for row in rows if row.get("date") != session]
+    if len(remaining) == len(rows):
+        return False
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(
+            f, fieldnames=["date", "open", "high", "low", "close", "volume", "source"]
+        )
+        writer.writeheader()
+        for row in remaining:
+            writer.writerow(row)
+    return True
+
+
+def _write_source_conflicts(data_dir: Path, conflicts: list[dict]) -> Path:
+    """Persist this run's refused sessions, newest last, bounded in size.
+
+    The artifact reads this to say why a holding has no price. It is bounded so
+    an unresolved conflict on an old session cannot grow the state file without
+    limit across runs.
+    """
+    path = data_dir / "prices" / "source_conflicts.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing: list[dict] = []
+    if path.exists():
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8")) or []
+        except json.JSONDecodeError:
+            existing = []
+    recorded_at = datetime.now().isoformat(timespec="seconds")
+    merged = {
+        (item.get("ticker"), item.get("session")): item
+        for item in existing
+        if isinstance(item, dict)
+    }
+    for record in conflicts:
+        merged[(record["ticker"], record["session"])] = {
+            **record,
+            "recorded_at": recorded_at,
+        }
+    ordered = sorted(merged.values(), key=lambda item: (item.get("session") or "", item.get("ticker") or ""))
+    path.write_text(json.dumps(ordered[-200:], indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
 
 
 def _write_macro_observations(
@@ -458,6 +520,13 @@ class CollectionService:
                         result.provider_documents.get(provider, 0) + 1
                     )
 
+        # Price bars are held until every document has been parsed, then
+        # reconciled across sources before anything is written. The write path
+        # used to be last-writer-wins, so a source whose price was in the wrong
+        # unit reached the page by being written last; see
+        # `price_reconciliation` for the rule that decides instead.
+        price_candidates: dict[str, dict[str, dict[str, tuple]]] = {}
+
         for document in documents:
             # Idempotent: a document already archived (e.g. replayed via
             # ArchiveReplayCollector) is not re-appended as a duplicate version.
@@ -522,16 +591,11 @@ class CollectionService:
                     result.provider_yields[provider] = (
                         result.provider_yields.get(provider, 0) + produced
                     )
-                by_ticker: dict[str, list] = {}
                 for bar in batch.price_bars:
-                    by_ticker.setdefault(bar.ticker, []).append(bar)
-                for ticker, bars in by_ticker.items():
-                    result.price_bars_written += _write_price_bars(
-                        self.data_dir, ticker, bars,
-                        on_written=lambda d, t=ticker: self._trace(
-                            "price", t, d, collector, document
-                        ),
-                    )
+                    source = provider or collector.spec.id
+                    price_candidates.setdefault(bar.ticker, {}).setdefault(
+                        bar.trade_date.isoformat(), {}
+                    )[source] = (bar, collector, document)
 
                 by_series: dict[str, list] = {}
                 for obs in batch.macro_observations:
@@ -641,6 +705,9 @@ class CollectionService:
                     latency_seconds=latency_seconds,
                 )
 
+        if price_candidates:
+            result.price_bars_written += self._write_reconciled_price_bars(price_candidates)
+
         # One persisted snapshot per source run, not once per document. A
         # full-Universe price source can return hundreds of large raw pages;
         # rewriting the growing JSON repository for every add/validation
@@ -652,6 +719,64 @@ class CollectionService:
         # no durability benefit because the source run is the transaction.
         self.provenance_index.flush()
         return result
+
+    def _write_reconciled_price_bars(
+        self, price_candidates: dict[str, dict[str, dict[str, tuple]]]
+    ) -> int:
+        """Write one reconciled bar per ticker and session.
+
+        Every candidate for a session is considered together, so the winner no
+        longer depends on which document happened to be parsed last. A session
+        the sources do not corroborate is removed from the series and recorded
+        as a conflict instead of being published.
+        """
+        written = 0
+        conflicts: list[dict] = []
+        for ticker in sorted(price_candidates):
+            chosen: list = []
+            for session in sorted(price_candidates[ticker]):
+                by_source = price_candidates[ticker][session]
+                values = {source: entry[0].close for source, entry in by_source.items()}
+                choice = reconcile_session(ticker, session, values)
+                if choice.accepted:
+                    bar, collector, document = by_source[choice.source]
+                    if choice.dropped:
+                        logger.warning(
+                            "price source disagreement: ticker=%s session=%s kept=%s value=%s "
+                            "dropped=%s band=%.4f",
+                            ticker,
+                            session,
+                            choice.source,
+                            choice.value,
+                            {d.source: d.value for d in choice.dropped},
+                            choice.band,
+                        )
+                    chosen.append((bar, collector, document))
+                    continue
+                conflicts.append(choice.as_record(ticker, session))
+                removed = _remove_price_bar(self.data_dir, ticker, session)
+                logger.warning(
+                    "price session refused: ticker=%s session=%s reason=%s candidates=%s "
+                    "band=%.4f removed_existing_row=%s",
+                    ticker,
+                    session,
+                    choice.reason,
+                    choice.candidates,
+                    choice.band,
+                    removed,
+                )
+            for bar, collector, document in chosen:
+                written += _write_price_bars(
+                    self.data_dir,
+                    bar.ticker,
+                    [bar],
+                    on_written=lambda d, t=bar.ticker, c=collector, doc=document: self._trace(
+                        "price", t, d, c, doc
+                    ),
+                )
+        if conflicts:
+            _write_source_conflicts(self.data_dir, conflicts)
+        return written
 
     def _record_fetch_failure(self, collector: Collector, *, error: str) -> None:
         metrics = self.metrics.record_run(

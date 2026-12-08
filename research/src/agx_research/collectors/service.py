@@ -134,13 +134,16 @@ def _write_price_bars(
             "low": bar.low,
             "close": bar.close,
             "volume": bar.volume,
+            "source": getattr(bar, "source", None) or "",
         }
         prior = existing.get(key)
         existing[key] = new_row
         if on_written and _row_changed(prior, new_row, ("open", "high", "low", "close", "volume")):
             on_written(bar.trade_date)
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["date", "open", "high", "low", "close", "volume"])
+        writer = csv.DictWriter(
+            f, fieldnames=["date", "open", "high", "low", "close", "volume", "source"]
+        )
         writer.writeheader()
         for date_key in sorted(existing):
             writer.writerow(existing[date_key])

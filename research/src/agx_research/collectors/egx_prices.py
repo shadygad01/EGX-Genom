@@ -46,6 +46,36 @@ _NUMBER = r"-?(?:\d+(?:\.\d*)?|\.\d+)"
 _SA_TABLE_KEY = 'cols:["t","o","h","l","c","v"],v:'
 
 
+_SA_QUOTE_BODY = re.compile(r"quote:\{(?P<body>[^{}]*)\}")
+
+
+def _previous_session(day: date) -> date:
+    """The trading session immediately before ``day`` on the Sun-Thu calendar."""
+    previous = day - timedelta(days=1)
+    while previous.weekday() not in _TRADING_WEEKDAYS:
+        previous -= timedelta(days=1)
+    return previous
+
+
+def _stockanalysis_quote(payload: str) -> tuple[date, float] | None:
+    """Return the quote block's (trade_date, prior_close) when both are present."""
+    match = _SA_QUOTE_BODY.search(payload)
+    if not match:
+        return None
+    body = match["body"]
+    trade_date_match = re.search(r'td:"(?P<date>\d{4}-\d{2}-\d{2})"', body)
+    prior_close_match = re.search(rf"\bcl:(?P<close>{_NUMBER})", body)
+    if not trade_date_match or not prior_close_match:
+        return None
+    try:
+        return (
+            date.fromisoformat(trade_date_match["date"]),
+            float(prior_close_match["close"]),
+        )
+    except ValueError:
+        return None
+
+
 def _stockanalysis_columns(payload: str) -> list[list] | None:
     """Return the columnar history block as [dates, open, high, low, close, volume].
 
@@ -326,8 +356,9 @@ class EgxCompositePriceCollector(Collector):
                     )
                 )
 
-    @staticmethod
-    def _parse_stockanalysis(document: RawDocument, ticker: str, batch: CollectionBatch) -> None:
+    def _parse_stockanalysis(
+        self, document: RawDocument, ticker: str, batch: CollectionBatch
+    ) -> None:
         # The per-row object shape is kept as the first attempt on purpose: it
         # is what every archived document and every recorded fixture uses, and
         # it must keep parsing even if the columnar block disappears again.
@@ -367,7 +398,47 @@ class EgxCompositePriceCollector(Collector):
                 except (IndexError, TypeError, ValueError):
                     continue
         if not batch.price_bars:
+            self._fill_session_from_quote(document.content_text, ticker, batch)
+        if not batch.price_bars:
             batch.parse_warnings.append("StockAnalysis embedded history rows were not found.")
+
+    def _fill_session_from_quote(
+        self, payload: str, ticker: str, batch: CollectionBatch
+    ) -> None:
+        """Recover the session before the quote's trade date from its prior close.
+
+        Some tickers serve no history table at all, only a quote block. The
+        quote's own trade date is refused on purpose: its last price is not
+        evidence of an official close, and writing it as one would invent a
+        number. The session immediately before that date is a different case --
+        it has already closed, and the quote's prior-close field is that
+        session's close. Bars recovered this way are tagged so the page can say
+        where the number came from.
+        """
+        quote = _stockanalysis_quote(payload)
+        if quote is None:
+            return
+        trade_date, prior_close = quote
+        session = _previous_session(trade_date)
+        if session >= trade_date or prior_close <= 0:
+            return
+        now = self._now()
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=_CAIRO)
+        if session > last_completed_session(now.astimezone(_CAIRO)):
+            return
+        batch.price_bars.append(
+            PriceBar(
+                ticker=ticker,
+                trade_date=session,
+                open=prior_close,
+                high=prior_close,
+                low=prior_close,
+                close=prior_close,
+                volume=0,
+                source="stockanalysis_quote_prior_close",
+            )
+        )
 
     @staticmethod
     def _mubasher_value(text: str, label: str) -> str | None:

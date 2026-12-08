@@ -74,6 +74,13 @@ STOCK_PAYLOAD = """<script>data:[
 # per-row history objects with one columnar block. Columns are newest-first.
 STOCK_COLUMNS_PAYLOAD = """<script>self.__next_f.push([1,"cols:["t","o","h","l","c","v"],v:[["2026-12-07","2026-12-06"],[72.45,69.02],[72.6,72.7],[70.75,68.05],[70.83,72.45],[1163160,2912923]]"])</script>"""
 
+# Quote-block-only pages, captured 2026-12-08. ORHD publishes no history table
+# at all and quotes a LATER trade date, so its prior close is the session
+# before; CSAG quotes the very session it would be filling.
+QUOTE_ONLY_LATER_TRADE_DATE = """<script>quote:{e:false,p:11.04,c:-.16,cp:-1.428571,cdr:-1,cl:11.2,o:11.2,h:11.26,l:10.98,v:7100742,u:"At close: Dec 8, 2026",td:"2026-12-08",ms:"closed"}</script>"""
+
+QUOTE_ONLY_SAME_TRADE_DATE = """<script>quote:{e:false,p:34.43,c:.09,cp:.262085,cdr:1,cl:34.34,o:34.34,h:35,l:34.34,v:135874,u:"At close: Dec 7, 2026",td:"2026-12-07",ms:"open"}</script>"""
+
 MUBASHER_PAYLOAD = """
 <div class="market-summary__last-price">15.47</div>
 <div>Open</div><div class="market-summary__block-number">15.46</div>
@@ -198,6 +205,58 @@ def test_columnar_stockanalysis_close_is_not_the_previous_close():
     assert columns is not None
     dates, _opens, _highs, _lows, closes, _volumes = columns
     assert dict(zip(dates, closes, strict=True))["2026-12-07"] == 70.83
+
+
+def _parse_stockanalysis_payload(payload, *, now):
+    ticker = "COMI"
+    fetcher = MappingFetcher(
+        {
+            EgxCompositePriceCollector.yahoo_url(ticker): yahoo_payload(),
+            EgxCompositePriceCollector.stockanalysis_urls(ticker)[0]: payload,
+        }
+    )
+    collector = EgxCompositePriceCollector(price_spec(), [ticker], fetcher=fetcher, now=lambda: now)
+    documents = collector.fetch()
+    stock = next(d for d in documents if "provider=stockanalysis" in d.original_url)
+    return collector.parse(stock).price_bars
+
+
+def test_history_table_present_is_unchanged_and_never_uses_the_quote_block():
+    bars = _parse_stockanalysis_payload(
+        STOCK_COLUMNS_PAYLOAD, now=datetime(2026, 12, 8, 21, 0, tzinfo=CAIRO)
+    )
+    assert sorted(bar.trade_date for bar in bars) == [date(2026, 12, 6), date(2026, 12, 7)]
+    assert all(bar.source is None for bar in bars)
+
+
+def test_missing_table_fills_the_session_before_a_later_trade_date():
+    """ORHD: quote trade date Dec-8, so Dec-7's close is the prior-close field."""
+    bars = _parse_stockanalysis_payload(
+        QUOTE_ONLY_LATER_TRADE_DATE, now=datetime(2026, 12, 8, 21, 0, tzinfo=CAIRO)
+    )
+    assert len(bars) == 1
+    [bar] = bars
+    assert bar.trade_date == date(2026, 12, 7)
+    assert bar.close == 11.2
+    assert bar.source == "stockanalysis_quote_prior_close"
+
+
+def test_missing_table_refuses_the_quote_blocks_own_trade_date():
+    """CSAG: the quote's trade date is the session itself, so its last price is never a close."""
+    bars = _parse_stockanalysis_payload(
+        QUOTE_ONLY_SAME_TRADE_DATE, now=datetime(2026, 12, 8, 21, 0, tzinfo=CAIRO)
+    )
+    assert [bar.trade_date for bar in bars] == [date(2026, 12, 6)]
+    assert bars[0].close == 34.34
+    assert 34.43 not in [bar.close for bar in bars]
+
+
+def test_quote_block_fallback_refuses_a_session_that_has_not_closed_yet():
+    """A quote dated before the last completed session cannot reach forward."""
+    bars = _parse_stockanalysis_payload(
+        QUOTE_ONLY_LATER_TRADE_DATE, now=datetime(2026, 12, 3, 9, 0, tzinfo=CAIRO)
+    )
+    assert bars == []
 
 
 def test_per_ticker_fallback_reaches_mubasher_after_close():

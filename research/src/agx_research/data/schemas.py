@@ -13,7 +13,13 @@ from pydantic import BaseModel, Field
 
 
 class PriceBar(BaseModel):
-    """A single daily OHLCV observation for one ticker."""
+    """A single daily OHLCV observation for one ticker.
+
+    ``source`` names the leg that produced the bar when it is not the ticker's
+    ordinary history series (for example a close recovered from a quote page's
+    prior-close field). It stays None for every ordinary bar, so nothing that
+    existed before this field is affected.
+    """
 
     ticker: str
     trade_date: date
@@ -22,6 +28,7 @@ class PriceBar(BaseModel):
     low: float
     close: float
     volume: int
+    source: str | None = None
 
 
 class CorporateEvent(BaseModel):

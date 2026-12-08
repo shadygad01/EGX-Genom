@@ -165,6 +165,39 @@ def test_per_ticker_fallback_reaches_mubasher_after_close():
     )
 
 
+def test_mubasher_snapshot_is_stamped_with_the_session_it_represents():
+    """A late-evening run stamps the session it just saw close, not the run date.
+
+    The snapshot page has no date field, so the only date the leg can honestly
+    claim is the session whose close has passed. It must also stop asserting
+    market_complete, because a quote page cannot attest that the close settled.
+    """
+    ticker = "ICFC"
+    yahoo_url = EgxCompositePriceCollector.yahoo_url(ticker)
+    stock_urls = EgxCompositePriceCollector.stockanalysis_urls(ticker)
+    mubasher_url = EgxCompositePriceCollector.mubasher_url(ticker)
+    fetcher = MappingFetcher(
+        {
+            yahoo_url: yahoo_payload(ticker, latest="2026-07-19"),
+            stock_urls[0]: KeyError("not found"),
+            stock_urls[1]: KeyError("not found"),
+            mubasher_url: MUBASHER_PAYLOAD,
+        }
+    )
+    collector = EgxCompositePriceCollector(
+        price_spec(),
+        [ticker],
+        fetcher=fetcher,
+        now=lambda: datetime(2026, 7, 26, 23, 18, tzinfo=CAIRO),
+    )
+    documents = collector.fetch()
+    mubasher = next(d for d in documents if "provider=mubasher" in d.original_url)
+    [bar] = collector.parse(mubasher).price_bars
+    assert bar.trade_date == date(2026, 7, 26)
+    assert "trade_date=2026-07-26" in mubasher.original_url
+    assert "market_complete" not in mubasher.original_url
+
+
 def test_fallback_uses_latest_complete_yahoo_bar_not_metadata_timestamp():
     ticker = "IEEC"
     old_timestamp = int(datetime(2026, 7, 16, 12, tzinfo=UTC).timestamp())

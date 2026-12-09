@@ -111,6 +111,28 @@ def test_an_intraday_write_time_is_refused():
     assert any("no post-close writeTime" in warning for warning in batch.parse_warnings)
 
 
+def test_a_stamp_between_the_close_and_the_settlement_is_refused():
+    # The exchange settles at 15:35. A 14:35 stamp is a live quote, not the
+    # close, so a run in that window must publish nothing rather than a
+    # snapshot dressed as a close.
+    payload = market_payload([row("ABUK", 68.25, write_time="202612081435")])
+    collector, _ = collector_for(payload)
+
+    bars, batch = bars_by_ticker(collector)
+
+    assert bars == {}
+    assert any("no post-close writeTime" in warning for warning in batch.parse_warnings)
+
+
+def test_the_settled_stamp_is_accepted():
+    payload = market_payload([row("ABUK", 68.25, write_time="202612081535")])
+    collector, _ = collector_for(payload)
+
+    bars, _ = bars_by_ticker(collector)
+
+    assert bars["ABUK"].trade_date.isoformat() == "2026-12-08"
+
+
 def test_a_row_in_another_currency_is_skipped():
     payload = market_payload([row("ABUK", 1.41, currency="US Dollar")])
     collector, _ = collector_for(payload)

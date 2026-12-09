@@ -34,6 +34,10 @@ EGX_BFF_MARKET_WATCH = (
     "?Page=1&PageSize=400&SortBy=value&SortDescending=true"
 )
 EGX_BFF_HEADERS = {"x-egx-bff-request": "1", "Accept": "application/json"}
+# The exchange settles the session's close and stamps writeTime at 15:35. A
+# stamp before 15:30 is an intraday snapshot: its price is a live quote, not
+# the official close, so it must never be written as one.
+EGX_BFF_SETTLED = time(15, 30)
 _EGX_BFF_CURRENCY = "Egyptian Pound"
 _TRADING_WEEKDAYS = {6, 0, 1, 2, 3}  # Sun..Thu, Monday=0
 
@@ -372,7 +376,7 @@ class EgxCompositePriceCollector(Collector):
             stamp = datetime.strptime(text[:12], "%Y%m%d%H%M").replace(tzinfo=_CAIRO)
         except ValueError:
             return None
-        if stamp.time() < _MARKET_CLOSE:
+        if stamp.time() < EGX_BFF_SETTLED:
             return None
         return stamp.date()
 

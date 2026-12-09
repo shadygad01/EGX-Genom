@@ -16,6 +16,11 @@ on:
         required: false
         default: "false"
         type: boolean
+      prices_only:
+        description: "Collect only the exchange's own close for the holdings and rebuild the holdings table (no research pipeline)"
+        required: false
+        default: "false"
+        type: boolean
   # Free twice-daily refresh (no deployment target/scheduler required --
   # GitHub Actions cron is free for a public repo), matching the
   # self-hosted VPS collector's own 07:00/16:00 Africa/Cairo cadence
@@ -132,7 +137,7 @@ jobs:
             # validated snapshot even when today's live run already succeeded.
             # They never execute live collection, so this cannot duplicate a
             # research day or mutate production state.
-            if [ "$GITHUB_EVENT_NAME" = "push" ] || ([ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.force_live || 'false' }}" = "true" ]); then
+            if [ "$GITHUB_EVENT_NAME" = "push" ] || ([ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && { [ "${{ inputs.force_live || 'false' }}" = "true" ] || [ "${{ inputs.prices_only || 'false' }}" = "true" ]; }); then
               echo "already_ran=false" >> "$GITHUB_OUTPUT"
             else
               echo "already_ran=true" >> "$GITHUB_OUTPUT"
@@ -243,8 +248,26 @@ jobs:
       # dashboard. Default (non-permissive) gate thresholds are used, so an
       # honest "nothing promoted yet" from real data is an expected result,
       # not a failure.
+      # A prices-only refresh is the short path: one request for the exchange's
+      # own market-watch document, then the holdings table rebuilt from the
+      # series already in state. It exists because the full pipeline is two
+      # hours (collection 79 minutes, research 41) and the hosted runner has
+      # been shutting jobs down at about 85, so the close the investor sees
+      # must not depend on the long run finishing.
+      - name: Collect the exchange's own close for the holdings (prices-only refresh)
+        if: github.event_name == 'workflow_dispatch' && inputs.prices_only == 'true'
+        run: |
+          uv run python -m agx_research.cli --data-dir data/production collect \
+            --source egx_price_composite --expected-records 1 --market-watch-only
+
+      - name: Rebuild the holdings valuation from the collected closes
+        if: github.event_name == 'workflow_dispatch' && inputs.prices_only == 'true'
+        run: |
+          uv run python -m agx_research.cli --data-dir data/production export-dashboard \
+            --out ../web/public/data --holdings
+
       - name: Run the complete production pipeline (live data)
-        if: steps.check_run.outputs.already_ran != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: steps.check_run.outputs.already_ran != 'true' && inputs.prices_only != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           uv run python -m agx_research.cli --data-dir data/production \
             run --date "$(date -u +%F)" --mode live --dashboard-out ../web/public/data

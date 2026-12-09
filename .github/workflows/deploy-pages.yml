@@ -248,32 +248,14 @@ jobs:
       # dashboard. Default (non-permissive) gate thresholds are used, so an
       # honest "nothing promoted yet" from real data is an expected result,
       # not a failure.
-      # A prices-only refresh is the short path: one request for the exchange's
-      # own market-watch document, then the holdings table rebuilt from the
-      # series already in state. It exists because the full pipeline is two
-      # hours (collection 79 minutes, research 41) and the hosted runner has
-      # been shutting jobs down at about 85, so the close the investor sees
-      # must not depend on the long run finishing.
-      - name: Collect the exchange's own close for the holdings (prices-only refresh)
-        if: github.event_name == 'workflow_dispatch' && inputs.prices_only
-        run: |
-          uv run python -m agx_research.cli --data-dir data/production collect \
-            --source egx_price_composite --expected-records 1 --market-watch-only
-
-      - name: Rebuild the holdings valuation from the collected closes
-        if: github.event_name == 'workflow_dispatch' && inputs.prices_only
-        run: |
-          uv run python -m agx_research.cli --data-dir data/production export-dashboard \
-            --out ../web/public/data --holdings
-
       - name: Run the complete production pipeline (live data)
         if: steps.check_run.outputs.already_ran != 'true' && !inputs.prices_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           uv run python -m agx_research.cli --data-dir data/production \
             run --date "$(date -u +%F)" --mode live --dashboard-out ../web/public/data
 
-      - name: Publish the last validated snapshot (code push)
-        if: steps.check_run.outputs.already_ran != 'true' && github.event_name == 'push'
+      - name: Publish the last validated snapshot (code push or prices-only refresh)
+        if: steps.check_run.outputs.already_ran != 'true' && (github.event_name == 'push' || inputs.prices_only)
         run: |
           # A code push publishes the LAST VALIDATED RUN's artifact bundle, not
           # the JSON tracked in main. Publishing the tracked files was a real
@@ -361,6 +343,26 @@ jobs:
       # copy, never a Python re-export. Absent on any deploy before the first
       # Discovery PR merges -- an honest gap, not a missing step; the
       # dashboard renders an empty state until then.
+      # The prices-only refresh runs AFTER the bundle restore above, so it
+      # overwrites the restored holdings table instead of being wiped by it.
+      # A prices-only refresh is the short path: one request for the exchange's
+      # own market-watch document, then the holdings table rebuilt from the
+      # series already in state. It exists because the full pipeline is two
+      # hours (collection 79 minutes, research 41) and the hosted runner has
+      # been shutting jobs down at about 85, so the close the investor sees
+      # must not depend on the long run finishing.
+      - name: Collect the exchange's own close for the holdings (prices-only refresh)
+        if: github.event_name == 'workflow_dispatch' && inputs.prices_only
+        run: |
+          uv run python -m agx_research.cli --data-dir data/production collect \
+            --source egx_price_composite --expected-records 1 --market-watch-only
+
+      - name: Rebuild the holdings valuation from the collected closes
+        if: github.event_name == 'workflow_dispatch' && inputs.prices_only
+        run: |
+          uv run python -m agx_research.cli --data-dir data/production export-dashboard \
+            --out ../web/public/data --holdings
+
       - name: Copy Discovery workflow evidence into the dashboard data dir (if present)
         if: steps.check_run.outputs.already_ran != 'true'
         run: |

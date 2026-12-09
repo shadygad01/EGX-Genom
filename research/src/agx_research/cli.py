@@ -9,9 +9,10 @@ pipeline. The stores persist so runs accumulate and are replayable.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from agx_research.acquisition_intelligence.continuity import AcquisitionContinuityMonitor
@@ -35,6 +36,7 @@ from agx_research.acquisition_intelligence.target import (
 )
 from agx_research.capital_allocation import CapitalAllocationEngine
 from agx_research.collectors.discovery_reconciliation import reconcile_discovery_news
+from agx_research.collectors.egx_prices import EgxCompositePriceCollector
 from agx_research.collectors.fetcher import HttpFetcher
 from agx_research.collectors.fred import FredCsvCollector
 from agx_research.collectors.gdelt import GdeltDocCollector
@@ -42,6 +44,12 @@ from agx_research.collectors.rss import RssNewsCollector
 from agx_research.collectors.service import CollectionService
 from agx_research.collectors.stooq import StooqPriceCollector
 from agx_research.dashboard import validate_dashboard_artifacts, write_dashboard_artifacts
+from agx_research.dashboard.holdings import (
+    build_holdings_valuation,
+    load_fx_to_egp,
+    load_holdings,
+    load_price_conflicts,
+)
 from agx_research.dashboard.validate import DashboardArtifactError
 from agx_research.data.mock_provider import LocalCsvDataProvider, MockDataProvider
 from agx_research.decision_service.country_risk import assess_country_risk
@@ -60,6 +68,8 @@ from agx_research.financials.collected import CollectedFinancialStatementProvide
 from agx_research.infrastructure.backup import create_backup, restore_backup, verify_backup
 from agx_research.institutional_validation.runner import run_institutional_validation
 from agx_research.knowledge.store import KnowledgeStore
+from agx_research.meta.readiness import assess_decision_readiness
+from agx_research.valuation import FairValueEngine
 from agx_research.market_memory.memory import MarketMemory
 from agx_research.meta.decision_ledger import DecisionLedger
 from agx_research.meta.decision_quality import apply_decision_quality_gate
@@ -525,7 +535,15 @@ def main(argv: list[str] | None = None) -> int:
         "--source", required=True, help="Source id, e.g. stooq, fred, rss_generic"
     )
     collect_parser.add_argument(
-        "--symbols", help="stooq only: AGX_TICKER=stooq_symbol,... e.g. COMI=comi.eg,MFPC=mfpc.eg"
+        "--symbols",
+        help="stooq only: AGX_TICKER=stooq_symbol,... e.g. COMI=comi.eg,MFPC=mfpc.eg. "
+        "egx prices: comma-separated EGX tickers, defaulting to the holdings config",
+    )
+    collect_parser.add_argument(
+        "--market-watch-only",
+        action="store_true",
+        help="egx prices only: fetch the exchange's single market-watch document and "
+        "skip every per-symbol leg (a prices-only refresh, one request)",
     )
     collect_parser.add_argument("--series", help="fred only: comma-separated FRED series ids")
     collect_parser.add_argument("--feed-url", help="rss_generic only: the feed URL to collect")
@@ -615,6 +633,13 @@ def main(argv: list[str] | None = None) -> int:
         "(defaults to the most recent run in --data-dir's run ledger, if any)",
     )
     export_dashboard_parser.add_argument("--out", type=Path, required=True)
+    export_dashboard_parser.add_argument(
+        "--holdings",
+        action="store_true",
+        help="Also rebuild holdings_valuation.json from the price series already in "
+        "--data-dir. Used by the prices-only refresh, which collects the exchange's "
+        "own close without running the full research pipeline.",
+    )
 
     validate_dashboard_parser = sub.add_parser(
         "validate-dashboard", help="Validate a directory of exported dashboard artifacts"
@@ -961,6 +986,27 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             hints = args.ticker_hints.split(",") if args.ticker_hints else None
             collector = RssNewsCollector(spec, feed_url=args.feed_url, ticker_hints=hints)
+        elif spec.collector == "EgxCompositePriceCollector":
+            if args.symbols:
+                symbols = [part.strip().upper() for part in args.symbols.split(",") if part.strip()]
+            else:
+                symbols = [
+                    holding["ticker"]
+                    for holding in load_holdings().get("holdings", [])
+                    if holding.get("ticker")
+                ]
+            if not symbols:
+                print(
+                    "--symbols is required for egx prices when no holdings config exists",
+                    file=sys.stderr,
+                )
+                return 1
+            collector = EgxCompositePriceCollector(
+                spec,
+                symbols=symbols,
+                fetcher=HttpFetcher(),
+                market_watch_only=args.market_watch_only,
+            )
         elif spec.collector == "GdeltDocCollector":
             if not args.query:
                 print("--query is required for gdelt", file=sys.stderr)
@@ -1139,8 +1185,9 @@ def main(argv: list[str] | None = None) -> int:
 
         memory = build_market_memory(args.data_dir, args.mock_data)
         registry = seed_registry(SourceRegistry(args.data_dir / "source_registry.json"))
+        knowledge_store = KnowledgeStore(args.data_dir / "knowledge.json")
         counts = write_dashboard_artifacts(
-            knowledge_store=KnowledgeStore(args.data_dir / "knowledge.json"),
+            knowledge_store=knowledge_store,
             event_repository=EventRepository(args.data_dir / "events.json"),
             runs=RunRecordRepository(args.data_dir / "runs.json"),
             memory=memory,
@@ -1149,6 +1196,64 @@ def main(argv: list[str] | None = None) -> int:
             registry=registry,
             financials=CollectedFinancialStatementProvider(args.data_dir),
         )
+        if args.holdings:
+            holdings_config = load_holdings()
+            holdings_as_of = as_of
+            if not args.date and holdings_config.get("holdings"):
+                # The prices-only refresh must date the table to the session it
+                # actually collected, not to the UTC calendar date: after 02:00
+                # Cairo that date is already the next day, which would make the
+                # just-collected close look a session old.
+                latest: date | None = None
+                for holding in holdings_config["holdings"]:
+                    path = args.data_dir / "prices" / f"{holding['ticker']}.csv"
+                    if not path.exists():
+                        continue
+                    with path.open(newline="", encoding="utf-8") as handle:
+                        for row in csv.DictReader(handle):
+                            value = row.get("date")
+                            if not value:
+                                continue
+                            day = date.fromisoformat(value)
+                            latest = day if latest is None or day > latest else latest
+                if latest is not None:
+                    holdings_as_of = latest
+            financials = CollectedFinancialStatementProvider(args.data_dir)
+            market_state = memory.reconstruct(holdings_as_of)
+            readiness_rows = assess_decision_readiness(
+                market_state,
+                financials,
+                knowledge_store.all_latest(),
+                FairValueEngine(financials),
+            )
+            fx_rate, fx_rate_date = load_fx_to_egp(args.data_dir)
+            local_csv = LocalCsvDataProvider(args.data_dir)
+            valuation = build_holdings_valuation(
+                market_state,
+                financials,
+                FairValueEngine(financials),
+                holdings_config,
+                readiness_rows,
+                fx_to_price_currency=fx_rate,
+                fx_rate_date=fx_rate_date,
+                as_of=holdings_as_of,
+                price_conflicts=load_price_conflicts(args.data_dir),
+                extra_prices={
+                    holding["ticker"]: local_csv.get_price_history(
+                        holding["ticker"],
+                        holdings_as_of - timedelta(days=400),
+                        holdings_as_of,
+                    )
+                    for holding in holdings_config.get("holdings", [])
+                }
+                if holdings_as_of is not None
+                else {},
+            )
+            (args.out / "holdings_valuation.json").write_text(
+                json.dumps(valuation, indent=2, sort_keys=True) + "\n"
+            )
+            counts["holdings_valuation.json"] = len(valuation.get("rows", []))
+            as_of = holdings_as_of
         print(
             json.dumps({"as_of": as_of.isoformat() if as_of else None, "counts": counts}, indent=2)
         )

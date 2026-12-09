@@ -151,9 +151,21 @@ class EgxCompositePriceCollector(Collector):
     name = "EgxCompositePriceCollector"
     version = "1.0.0"
 
-    def __init__(self, spec, symbols: list[str], fetcher=None, *, now=None):
+    def __init__(
+        self,
+        spec,
+        symbols: list[str],
+        fetcher=None,
+        *,
+        now=None,
+        market_watch_only: bool = False,
+    ):
         super().__init__(spec, fetcher)
         self.symbols = sorted({symbol.strip().upper() for symbol in symbols if symbol.strip()})
+        # A prices-only refresh fetches the exchange's single market-watch
+        # document and nothing else: no per-symbol legs, one request, seconds.
+        # The full run leaves this False and keeps every cross-source leg.
+        self.market_watch_only = market_watch_only
         self._now = now or (lambda: datetime.now(_CAIRO))
         self.fetch_failures: dict[str, list[str]] = {}
 
@@ -296,8 +308,15 @@ class EgxCompositePriceCollector(Collector):
         # behind; a failure here is tolerated and the other legs still run.
         documents: list[RawDocument] = []
         market = self._fetch_market_watch()
+        if market is None and self.market_watch_only:
+            raise RuntimeError(
+                "The EGX market-watch request failed and this is a prices-only "
+                "refresh: there is no other leg to fall back to."
+            )
         if market is not None:
             documents.append(market)
+        if self.market_watch_only:
+            return documents
 
         # Network latency dominates a 101-symbol run. Fetch a small bounded
         # number of symbols concurrently, then consume futures in Universe

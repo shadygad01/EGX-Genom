@@ -170,3 +170,36 @@ def test_the_exchange_leg_outranks_every_other_source():
     )
     assert choice.accepted
     assert choice.source == "egx_bff"
+
+def test_market_watch_only_returns_one_document_and_never_touches_a_symbol_leg():
+    """A prices-only refresh is one request: no Yahoo, no StockAnalysis, no Mubasher."""
+    collector, fetcher = collector_for(market_payload([row("IRON", 24.43)]))
+    collector.market_watch_only = True
+
+    documents = collector.fetch()
+
+    assert [document.original_url.split("#")[0] for document in documents] == [EGX_BFF_MARKET_WATCH]
+    assert fetcher.calls == [EGX_BFF_MARKET_WATCH]
+
+
+def test_market_watch_only_refuses_to_return_nothing_when_the_exchange_leg_fails():
+    """With no other leg to fall back to, a failed request must fail the run."""
+    class FailingFetcher:
+        def fetch_text(self, url, spec, *, headers=None):
+            raise RuntimeError("exchange unavailable")
+
+    collector = EgxCompositePriceCollector(
+        spec(),
+        ["IRON"],
+        fetcher=FailingFetcher(),
+        now=lambda: datetime(2026, 12, 9, 16, 0, tzinfo=CAIRO),
+        market_watch_only=True,
+    )
+
+    try:
+        collector.fetch()
+    except RuntimeError as exc:
+        assert "prices-only refresh" in str(exc)
+    else:  # pragma: no cover - the assertion below is the real failure signal
+        raise AssertionError("a prices-only refresh must not silently return no documents")
+

@@ -480,8 +480,12 @@ jobs:
           for w in report['warnings']:
               print(' -', w)
           "
+      # A console report, not a gate: it reads artifacts only a full research
+      # run writes, so on a prices-only refresh it must not stop a bundle that
+      # has already validated from being deployed.
       - name: Show acquisition decisions (every capability, ranked strategies, outcome)
         if: steps.check_run.outputs.already_ran != 'true' && github.event_name != 'push'
+        continue-on-error: true
         run: |
           uv run python -c "
           import json

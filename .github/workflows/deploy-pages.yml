@@ -29,9 +29,16 @@ on:
   # guarantee of exact local time. 14:00 UTC (16:00/17:00 local) is still
   # after EGX's Sun-Thu close either way, so each day's afternoon run
   # still picks up that session's close.
+  # The exchange settles a session's close and stamps its market watch at
+  # 15:35 Cairo. A single 16:00 attempt is not enough: GitHub's scheduler on
+  # this repository has fired hours late or not at all (2026-12-09 had no run
+  # after 00:32Z, so the page sat a session behind all day). Twenty-minute
+  # attempts across the window, 13:00-16:40 UTC (15:00-18:40 Cairo), each
+  # cheap: the gate below exits immediately once every holding already has
+  # the last completed session's close, or when the settled stamp is not out.
   schedule:
     - cron: "0 5 * * 0-4"
-    - cron: "0 14 * * 0-4"
+    - cron: "*/20 13-16 * * 0-4"
 
 permissions:
   contents: write
@@ -139,13 +146,23 @@ jobs:
           # whole day made the 14:00 UTC post-close cron skip itself, which is
           # exactly why every published artifact carried the previous session's
           # closes (2026-12-08). A pre-open run must never claim the day.
-          ALREADY_RAN=$(uv run python -c "
-          from datetime import date, datetime, time, timezone
+          ALREADY_RAN=$(uv run python - <<'PY'
+          import csv
+          import json
+          import sys
+          from datetime import datetime, time, timezone
+          from pathlib import Path
           from zoneinfo import ZoneInfo
+
+          from agx_research.collectors.egx_prices import last_completed_session
           from agx_research.runtime.engine import RunRecordRepository, RunStatus
 
-          CAIRO = ZoneInfo('Africa/Cairo')
+          CAIRO = ZoneInfo("Africa/Cairo")
           CLOSE = time(14, 30)
+          # The exchange settles the session's close and stamps its market
+          # watch at 15:35; before that a run could only ever see an intraday
+          # quote, so there is nothing for it to collect.
+          SETTLED = time(15, 35)
 
           def built_after_close(record):
               stamp = record.completed_at or record.started_at
@@ -154,10 +171,48 @@ jobs:
               close_at = datetime.combine(record.run_date, CLOSE).replace(tzinfo=CAIRO)
               return stamp.astimezone(CAIRO) >= close_at
 
-          runs = RunRecordRepository('data/production/runs.json').all_latest()
-          today = date.today()
-          print('true' if any(r.run_date == today and r.status == RunStatus.SUCCEEDED and built_after_close(r) for r in runs) else 'false')
-          ")
+          now = datetime.now(CAIRO)
+          today = now.date()
+          session = last_completed_session(now)
+
+          # 1. Nothing settled yet: today's close exists, but the exchange has
+          #    not stamped it, so exit rather than collect an intraday quote.
+          if session == today and now.time() < SETTLED:
+              print("skip: settled stamp not out yet", file=sys.stderr, flush=True)
+              print("true")
+              raise SystemExit(0)
+
+          # 2. Already complete: every holding has the last completed
+          #    session's close, so there is nothing new to collect.
+          holdings_path = Path("research/data/holdings.json")
+          prices_dir = Path("data/production/prices")
+          if holdings_path.exists():
+              tickers = [
+                  row["ticker"]
+                  for row in json.loads(holdings_path.read_text(encoding="utf-8")).get("holdings", [])
+                  if row.get("ticker")
+              ]
+              missing = []
+              for ticker in tickers:
+                  path = prices_dir / f"{ticker}.csv"
+                  if not path.exists():
+                      missing.append(ticker)
+                      continue
+                  with path.open(newline="", encoding="utf-8") as handle:
+                      if session.isoformat() not in {row["date"] for row in csv.DictReader(handle)}:
+                          missing.append(ticker)
+              if tickers and not missing:
+                  print(f"skip: all {len(tickers)} holdings already carry {session}", file=sys.stderr, flush=True)
+                  print("true")
+                  raise SystemExit(0)
+              if missing:
+                  print(f"collect: {session} missing for {', '.join(missing)}", file=sys.stderr, flush=True)
+
+          runs = RunRecordRepository("data/production/runs.json").all_latest()
+          print("true" if any(r.run_date == today and r.status == RunStatus.SUCCEEDED and built_after_close(r) for r in runs) else "false")
+          PY
+          )
+          ALREADY_RAN=$(printf '%s' "$ALREADY_RAN" | tail -n 1)
           echo "already_ran=$ALREADY_RAN" >> "$GITHUB_OUTPUT"
 
       - name: Refresh free macroeconomic data

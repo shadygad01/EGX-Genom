@@ -255,19 +255,19 @@ jobs:
       # been shutting jobs down at about 85, so the close the investor sees
       # must not depend on the long run finishing.
       - name: Collect the exchange's own close for the holdings (prices-only refresh)
-        if: github.event_name == 'workflow_dispatch' && inputs.prices_only == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.prices_only
         run: |
           uv run python -m agx_research.cli --data-dir data/production collect \
             --source egx_price_composite --expected-records 1 --market-watch-only
 
       - name: Rebuild the holdings valuation from the collected closes
-        if: github.event_name == 'workflow_dispatch' && inputs.prices_only == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.prices_only
         run: |
           uv run python -m agx_research.cli --data-dir data/production export-dashboard \
             --out ../web/public/data --holdings
 
       - name: Run the complete production pipeline (live data)
-        if: steps.check_run.outputs.already_ran != 'true' && inputs.prices_only != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: steps.check_run.outputs.already_ran != 'true' && !inputs.prices_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           uv run python -m agx_research.cli --data-dir data/production \
             run --date "$(date -u +%F)" --mode live --dashboard-out ../web/public/data

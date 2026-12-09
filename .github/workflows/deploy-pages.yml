@@ -433,7 +433,11 @@ jobs:
           # The published dashboard bundle travels with the state: a code push
           # republishes THIS, never the stale JSON tracked in main (see the
           # push path above).
-          rm -rf research/data/production/dashboard
+          # Merge, never replace: a prices-only refresh publishes the restored
+          # bundle plus a fresh holdings table, and deleting the directory first
+          # dropped the artifacts that only a full research run writes
+          # (decision_history, decision_performance, system_maturity,
+          # financial_statements, financial_coverage) from the persisted state.
           mkdir -p research/data/production/dashboard
           cp -f web/public/data/*.json research/data/production/dashboard/ 2>/dev/null || true
           git add research/data/production/

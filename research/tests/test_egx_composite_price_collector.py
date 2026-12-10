@@ -1,7 +1,7 @@
 """Offline contract tests for the live multi-provider EGX price adapter."""
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -104,21 +104,22 @@ class MappingFetcher:
 
 
 def test_parse_yahoo_price_and_corporate_actions():
+    """The Yahoo parser stays pinned even though the leg is no longer fetched.
+
+    Its robots.txt disallows the chart endpoint for every ticker, so the leg was
+    removed from ``_fetch_symbol``; the parser is kept so a source that becomes
+    fetchable again cannot rot, and so the corporate-action shape it produced is
+    still covered.
+    """
     ticker = "COMI"
     url = EgxCompositePriceCollector.yahoo_url(ticker)
-    fetcher = MappingFetcher(
-        {
-            url: yahoo_payload(),
-            EgxCompositePriceCollector.stockanalysis_urls(ticker)[0]: STOCK_PAYLOAD,
-        }
-    )
     collector = EgxCompositePriceCollector(
         price_spec(),
         [ticker],
-        fetcher=fetcher,
+        fetcher=MappingFetcher({}),
         now=lambda: datetime(2026, 7, 26, 15, tzinfo=CAIRO),
     )
-    yahoo = next(d for d in collector.fetch() if "provider=yahoo" in d.original_url)
+    yahoo = collector._document("yahoo", ticker, url, yahoo_payload())
     batch = collector.parse(yahoo)
     assert [(bar.ticker, bar.trade_date, bar.close) for bar in batch.price_bars] == [
         ("COMI", date(2026, 7, 26), 71.5)
@@ -126,11 +127,29 @@ def test_parse_yahoo_price_and_corporate_actions():
     assert {event.event_type for event in batch.corporate_events} == {"dividend", "stock_split"}
 
 
-def test_stockanalysis_overwrites_yahoo_overlap_when_materialized(tmp_path: Path):
+def test_yahoo_chart_endpoint_is_never_requested():
+    """The dead Yahoo leg must not cost a request per ticker."""
     ticker = "COMI"
-    yahoo_url = EgxCompositePriceCollector.yahoo_url(ticker)
     stock_url = EgxCompositePriceCollector.stockanalysis_urls(ticker)[0]
-    fetcher = MappingFetcher({yahoo_url: yahoo_payload(), stock_url: STOCK_PAYLOAD})
+    fetcher = MappingFetcher({stock_url: STOCK_PAYLOAD})
+    collector = EgxCompositePriceCollector(
+        price_spec(),
+        [ticker],
+        fetcher=fetcher,
+        now=lambda: datetime(2026, 7, 26, 15, tzinfo=CAIRO),
+    )
+    documents = collector.fetch()
+    assert [collector._metadata(document.original_url)["provider"] for document in documents] == [
+        "stockanalysis"
+    ]
+    assert all("yahoo" not in url for url in fetcher.calls)
+    assert "yahoo" not in str(collector.fetch_failures)
+
+
+def test_stockanalysis_history_is_materialized(tmp_path: Path):
+    ticker = "COMI"
+    stock_url = EgxCompositePriceCollector.stockanalysis_urls(ticker)[0]
+    fetcher = MappingFetcher({stock_url: STOCK_PAYLOAD})
     collector = EgxCompositePriceCollector(
         price_spec(),
         [ticker],
@@ -141,7 +160,7 @@ def test_stockanalysis_overwrites_yahoo_overlap_when_materialized(tmp_path: Path
         tmp_path, raw_documents=RawDocumentRepository(tmp_path / "raw.json")
     ).run(collector, expected_records=1)
     csv_text = (tmp_path / "prices" / "COMI.csv").read_text(encoding="utf-8")
-    assert result.documents_fetched == 2
+    assert result.documents_fetched == 1
     assert "2026-07-26,70.0,72.0,69.0,71.5,123456" in csv_text
     assert "2026-07-25,67.5,69.0,67.0,68.0,111000" in csv_text
 
@@ -322,33 +341,13 @@ def test_mubasher_snapshot_is_stamped_with_the_session_it_represents():
     assert "market_complete" not in mubasher.original_url
 
 
-def test_fallback_uses_latest_complete_yahoo_bar_not_metadata_timestamp():
+def test_mubasher_fills_the_session_when_the_history_leg_has_nothing():
+    """With the Yahoo leg gone the snapshot fallback is the only other leg.
+
+    It is fetched after the Sun-Thu close when StockAnalysis has not published
+    the session, and it is stamped with the session it belongs to.
+    """
     ticker = "IEEC"
-    old_timestamp = int(datetime(2026, 7, 16, 12, tzinfo=UTC).timestamp())
-    new_timestamp = int(datetime(2026, 7, 26, 12, tzinfo=UTC).timestamp())
-    payload = json.dumps(
-        {
-            "chart": {
-                "result": [
-                    {
-                        "timestamp": [old_timestamp, new_timestamp],
-                        "indicators": {
-                            "quote": [
-                                {
-                                    "open": [1.0, None],
-                                    "high": [1.1, None],
-                                    "low": [0.9, None],
-                                    "close": [1.0, None],
-                                    "volume": [1000, None],
-                                }
-                            ]
-                        },
-                    }
-                ]
-            },
-        }
-    )
-    yahoo_url = EgxCompositePriceCollector.yahoo_url(ticker)
     stock_urls = EgxCompositePriceCollector.stockanalysis_urls(ticker)
     mubasher_url = EgxCompositePriceCollector.mubasher_url(ticker)
     collector = EgxCompositePriceCollector(
@@ -356,7 +355,6 @@ def test_fallback_uses_latest_complete_yahoo_bar_not_metadata_timestamp():
         [ticker],
         fetcher=MappingFetcher(
             {
-                yahoo_url: payload,
                 stock_urls[0]: KeyError("not found"),
                 stock_urls[1]: KeyError("not found"),
                 mubasher_url: MUBASHER_PAYLOAD,
@@ -368,9 +366,9 @@ def test_fallback_uses_latest_complete_yahoo_bar_not_metadata_timestamp():
     documents = collector.fetch()
 
     assert [collector._metadata(document.original_url)["provider"] for document in documents] == [
-        "yahoo",
         "mubasher",
     ]
+    assert "trade_date=2026-07-26" in documents[0].original_url
 
 
 def test_universe_symbols_are_injected_without_a_fixed_ticker_list():

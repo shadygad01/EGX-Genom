@@ -205,6 +205,19 @@ def compute_valuation_metrics(
     dividend_per_share = (
         dividend_item.value * per_share_fx if dividend_item is not None else None
     )
+    # The SNAPSHOT market_dividend_yield row is the vendor's own figure, frozen
+    # at its capture date (2026-08-06 for EAST) and re-stamped with every later
+    # collection date, so it quotes a yield against a price that no longer
+    # exists: 7.56% beside the 8.38% the holdings table computes from the same
+    # dividend per share and the current close. Compute it the way the holdings
+    # table does, and fall back to the snapshot only when either input is
+    # missing -- the same preference the module already applies to P/E and
+    # market cap above.
+    dividend_yield = (
+        dividend_per_share / current_price * 100
+        if dividend_per_share and current_price and current_price > 0
+        else values["market_dividend_yield"]
+    )
     # A price-based P/E is current; the SNAPSHOT market_pe rows in the live
     # data are months old (2026-09-02 beside 2026-12-02 prices), so prefer
     # price / reported EPS and fall back to the snapshot only when no EPS was
@@ -286,7 +299,7 @@ def compute_valuation_metrics(
         market_cap=market_cap,
         market_pe=market_pe,
         market_eps=values["market_eps"],
-        dividend_yield=values["market_dividend_yield"],
+        dividend_yield=dividend_yield,
         beta=values["market_beta"],
         enterprise_value=enterprise_value,
         ebitda=ebitda,

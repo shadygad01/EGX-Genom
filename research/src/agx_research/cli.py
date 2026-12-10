@@ -43,7 +43,7 @@ from agx_research.collectors.gdelt import GdeltDocCollector
 from agx_research.collectors.rss import RssNewsCollector
 from agx_research.collectors.service import CollectionService
 from agx_research.collectors.stooq import StooqPriceCollector
-from agx_research.dashboard import validate_dashboard_artifacts, write_dashboard_artifacts
+from agx_research.dashboard import build_manifest, validate_dashboard_artifacts, write_dashboard_artifacts
 from agx_research.dashboard.holdings import (
     build_holdings_valuation,
     load_fx_to_egp,
@@ -78,6 +78,7 @@ from agx_research.meta.recommendation_service import RecommendationService
 from agx_research.meta.system_maturity import SystemMaturityReport, compute_system_maturity
 from agx_research.patterns.registry import PatternStatus
 from agx_research.production import ExecutionMode, ProductionPipeline, StageStatus
+from agx_research.production.report import PIPELINE_VERSION
 from agx_research.runtime.engine import RunRecordRepository
 from agx_research.sources.catalog import seed_registry
 from agx_research.sources.registry import SourceRegistry
@@ -1254,6 +1255,27 @@ def main(argv: list[str] | None = None) -> int:
             )
             counts["holdings_valuation.json"] = len(valuation.get("rows", []))
             as_of = holdings_as_of
+        # Artifact provenance (AD-64). This command is the publisher for the
+        # prices-only refresh, and it wrote no manifest, so every bundle it
+        # produced made the dashboard render its "cannot be verified as a
+        # genuine production run" banner on every page -- a warning that could
+        # never clear no matter how real the data was. Written last, over the
+        # final counts, so it describes the bundle it sits in. `build_manifest`
+        # reads the workflow identity from the Actions environment and leaves it
+        # empty on a local run, which is the honest answer there.
+        # The mode follows the same rule `build_market_memory` uses to pick its
+        # price provider: a data dir holding collected CSVs is live data, and
+        # only the fixture fallback is mock. `--mock-data` is a directory path
+        # with a default, so it is never a usable flag for this.
+        manifest = build_manifest(
+            mode="live" if any((args.data_dir / "prices").glob("*.csv")) else "mock",
+            generator_version=PIPELINE_VERSION,
+            source_data_as_of=as_of,
+        )
+        (args.out / "manifest.json").write_text(
+            json.dumps(manifest.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        )
+        counts["manifest.json"] = 1
         print(
             json.dumps({"as_of": as_of.isoformat() if as_of else None, "counts": counts}, indent=2)
         )

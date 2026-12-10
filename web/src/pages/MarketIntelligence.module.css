@@ -6,7 +6,10 @@
 
 .twoCol {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* auto-fit rather than a fixed pair: a row that ends up holding one card
+     (the corporate-action cards are removed when there are no recorded events)
+     spans the width instead of leaving a blank column beside it. */
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: var(--space-6);
 }
 

@@ -103,8 +103,15 @@ export function InvestmentCaseDetail() {
 
   const tickerGenes = (genes.data ?? []).filter((g) => tickerKnowledgeIds.has(g.knowledge_id));
 
+  // A MARKET_FUNDAMENTALS row is a point-in-time market snapshot (market cap,
+  // P/E, the vendor's own dividend yield), re-stamped with each collection date
+  // rather than carrying a fiscal period. Leaving them in made the newest
+  // "period" a collection date, so the quality checks below looked for revenue
+  // growth and margins in a snapshot and reported "no financial statements
+  // collected" while hundreds of real statement rows sat in the table, and the
+  // vendor's frozen dividend yield appeared dated to the day it was re-collected.
   const tickerStatements = (financialStatements.data ?? [])
-    .filter((f) => f.ticker === ticker)
+    .filter((f) => f.ticker === ticker && f.statement_type !== "MARKET_FUNDAMENTALS")
     .sort((a, b) => (a.period_end_date > b.period_end_date ? -1 : 1));
   const latestFinancialPeriod = tickerStatements[0]?.period_end_date;
   const latestFinancials = tickerStatements.filter((f) => f.period_end_date === latestFinancialPeriod);

@@ -53,7 +53,7 @@
   },
   "upcomingCatalysts": {
     "title": "Catalysts",
-    "subtitle": "Real, already-collected corporate events",
+    "subtitle": "Corporate events with a recorded split ratio or dividend amount",
     "emptyTitle": "No catalysts scheduled",
     "emptyDetail": "No upcoming corporate events for this ticker."
   },
@@ -155,7 +155,7 @@
     },
     "corporateActions": {
       "title": "Corporate Actions",
-      "subtitle": "Past corporate events",
+      "subtitle": "Past corporate events with a recorded split ratio or dividend amount",
       "emptyTitle": "No past corporate actions recorded."
     }
   }

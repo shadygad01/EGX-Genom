@@ -7,10 +7,12 @@ import { Disclaimer } from "../components/primitives/Disclaimer";
 import { Section } from "../components/primitives/Section";
 import { StatTile } from "../components/primitives/StatTile";
 import { EmptyState, ErrorState, LoadingState } from "../components/primitives/States";
+import { AdjustmentNote } from "../components/AdjustmentNote";
 import { useArtifact } from "../hooks/useArtifact";
 import { useEnumLabel } from "../hooks/useEnumLabel";
 import { useFormatters } from "../hooks/useFormatters";
 import { dedupeEvidence, formatCompactNumber, formatNumber, formatPercent, formatSignedPercent, humanizeEvidence, titleCase } from "../lib/format";
+import { recordedCorporateActions } from "../lib/corporateEvents";
 import type { DecisionAction, GeneStatus, Horizon, KnowledgeStatus, ResearchCandidate } from "../types";
 import styles from "./InvestmentCaseDetail.module.css";
 
@@ -129,7 +131,7 @@ export function InvestmentCaseDetail() {
         ? "mixed"
         : "weak";
 
-  const allCorporateEvents = marketState.data?.dataset_snapshot.corporate_events[ticker] ?? [];
+  const allCorporateEvents = recordedCorporateActions(marketState.data?.dataset_snapshot.corporate_events[ticker] ?? []);
   const pastActions = allCorporateEvents
     .filter((ce) => (asOf ? ce.event_date < asOf : false))
     .sort((a, b) => (a.event_date > b.event_date ? -1 : 1));
@@ -200,6 +202,7 @@ export function InvestmentCaseDetail() {
                 />
                 <StatTile label={tCommon("table.expRisk")} value={formatPercent(recommendation.combined_expected_risk)} />
               </div>
+              <AdjustmentNote />
 
               <div className={styles.block}>
                 <div className={styles.blockTitle}>{t("thesis.investmentThesis")}</div>
@@ -255,10 +258,8 @@ export function InvestmentCaseDetail() {
           )}
         </Card>
 
-        <Card title={t("upcomingCatalysts.title")} subtitle={t("upcomingCatalysts.subtitle")}>
-          {upcomingCatalysts.length === 0 ? (
-            <EmptyState title={t("upcomingCatalysts.emptyTitle")} detail={t("upcomingCatalysts.emptyDetail")} />
-          ) : (
+        {upcomingCatalysts.length > 0 && (
+          <Card title={t("upcomingCatalysts.title")} subtitle={t("upcomingCatalysts.subtitle")}>
             <div className={styles.list}>
               {upcomingCatalysts.map((ce, i) => (
                 <div key={i} className={styles.listItem}>
@@ -270,8 +271,8 @@ export function InvestmentCaseDetail() {
                 </div>
               ))}
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
       </div>
 
       <div className={styles.twoCol}>
@@ -544,10 +545,8 @@ export function InvestmentCaseDetail() {
           />
         </Card>
 
-        <Card title={t("research.corporateActions.title")} subtitle={t("research.corporateActions.subtitle")}>
-          {pastActions.length === 0 ? (
-            <EmptyState title={t("research.corporateActions.emptyTitle")} />
-          ) : (
+        {pastActions.length > 0 && (
+          <Card title={t("research.corporateActions.title")} subtitle={t("research.corporateActions.subtitle")}>
             <div className={styles.list}>
               {pastActions.map((ce, i) => (
                 <div key={i} className={styles.listItem}>
@@ -559,8 +558,8 @@ export function InvestmentCaseDetail() {
                 </div>
               ))}
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
       </Section>
     </>
   );

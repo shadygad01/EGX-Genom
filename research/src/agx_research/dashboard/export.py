@@ -82,10 +82,30 @@ def export_recommendations(
 
 
 def export_market_state(memory: MarketMemory, as_of: date | None) -> dict[str, Any] | None:
+    """The market snapshot the dashboard renders, with corporate actions narrowed
+    to the ones that are actually recorded.
+
+    A corporate action is a fact about a company only when the record carries a
+    structured payload -- a split ratio or a dividend amount. The events that
+    flow today are headline-classified: a keyword match on a news title, with
+    `details: {}` by design, and the match can pin a market-wide story to a
+    single ticker. One such record, "Middle East dividends hit USD 30.2 bn in 3Q
+    as underlying growth holds up", was published as a DIVIDEND event for EAST.
+    Until a first-party feed publishes the numeric detail (see the
+    `egx_price_composite` and `yahoo_finance` notes in the source catalog), the
+    dashboard artifact carries no event it cannot stand behind. The per-ticker
+    keys are kept so the shape of the artifact does not change.
+    """
     if as_of is None:
         return None
     state: MarketState = memory.reconstruct(as_of)
-    return state.model_dump(mode="json")
+    payload = state.model_dump(mode="json")
+    snapshot = payload.get("dataset_snapshot") or {}
+    events = snapshot.get("corporate_events") or {}
+    snapshot["corporate_events"] = {
+        ticker: [event for event in rows if event.get("details")] for ticker, rows in events.items()
+    }
+    return payload
 
 
 def export_universe(memory: MarketMemory, as_of: date | None) -> dict[str, Any] | None:

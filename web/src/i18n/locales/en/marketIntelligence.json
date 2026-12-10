@@ -49,18 +49,18 @@
   },
   "upcomingEvents": {
     "title": "Upcoming Earnings, Corporate Actions & Disclosures",
-    "subtitle": "Scheduled events across the covered universe",
+    "subtitle": "Corporate events with a recorded split ratio or dividend amount",
     "emptyTitle": "No scheduled events",
     "emptyDetail": "No known corporate events are upcoming for the covered universe."
   },
   "recentActions": {
     "title": "Recent Corporate Actions",
-    "subtitle": "Past corporate events across the covered universe",
+    "subtitle": "Past corporate events with a recorded split ratio or dividend amount",
     "emptyTitle": "No corporate actions recorded"
   },
   "breadthLiquidity": {
     "title": "Market Breadth & Liquidity",
-    "subtitle": "Advance/decline and volume breadth across the covered universe, split-and-dividend-adjusted",
+    "subtitle": "Advance/decline and volume breadth across the covered universe, on raw closing prices",
     "emptyTitle": "Not yet available",
     "emptyDetail": "Available once the first research cycle produces a reconstructed market state.",
     "advancers": "Advancers",
@@ -74,7 +74,7 @@
   },
   "marketRegime": {
     "title": "Market Regime",
-    "subtitle": "Trend and volatility over a trailing window, split-and-dividend-adjusted, equal-weighted across the covered universe",
+    "subtitle": "Trend and volatility over a trailing window, equal-weighted across the covered universe, on raw closing prices",
     "emptyTitle": "Not yet available",
     "emptyDetail": "Available once the first research cycle produces a reconstructed market state.",
     "trend": "Trend",

@@ -6,6 +6,8 @@ import { EmptyState, ErrorState, LoadingState } from "../components/primitives/S
 import { useArtifact } from "../hooks/useArtifact";
 import { useEnumLabel } from "../hooks/useEnumLabel";
 import { useFormatters } from "../hooks/useFormatters";
+import { recordedCorporateActions } from "../lib/corporateEvents";
+import { AdjustmentNote } from "../components/AdjustmentNote";
 import { formatNumber, formatPercent, formatSignedPercent, titleCase } from "../lib/format";
 import type { CorporateEvent, MacroObservation } from "../types";
 import styles from "./MarketIntelligence.module.css";
@@ -49,9 +51,11 @@ export function MarketIntelligence() {
   }));
 
   const asOf = marketState.data?.as_of ?? null;
-  const allCorporateEvents: (CorporateEvent & { ticker: string })[] = Object.entries(
-    marketState.data?.dataset_snapshot.corporate_events ?? {},
-  ).flatMap(([ticker, events]) => events.map((e) => ({ ...e, ticker })));
+  const allCorporateEvents: (CorporateEvent & { ticker: string })[] = recordedCorporateActions(
+    Object.entries(marketState.data?.dataset_snapshot.corporate_events ?? {}).flatMap(([ticker, events]) =>
+      events.map((e) => ({ ...e, ticker })),
+    ),
+  );
 
   const upcoming = allCorporateEvents
     .filter((e) => (asOf ? e.event_date >= asOf : true))
@@ -179,10 +183,8 @@ export function MarketIntelligence() {
           )}
         </Card>
 
-        <Card title={t("upcomingEvents.title")} subtitle={t("upcomingEvents.subtitle")}>
-          {upcoming.length === 0 ? (
-            <EmptyState title={t("upcomingEvents.emptyTitle")} detail={t("upcomingEvents.emptyDetail")} />
-          ) : (
+        {upcoming.length > 0 && (
+          <Card title={t("upcomingEvents.title")} subtitle={t("upcomingEvents.subtitle")}>
             <div className={styles.list}>
               {upcoming.map((e, i) => (
                 <div key={i} className={styles.listItem}>
@@ -194,13 +196,11 @@ export function MarketIntelligence() {
                 </div>
               ))}
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
 
-        <Card title={t("recentActions.title")} subtitle={t("recentActions.subtitle")}>
-          {past.length === 0 ? (
-            <EmptyState title={t("recentActions.emptyTitle")} />
-          ) : (
+        {past.length > 0 && (
+          <Card title={t("recentActions.title")} subtitle={t("recentActions.subtitle")}>
             <div className={styles.list}>
               {past.map((e, i) => (
                 <div key={i} className={styles.listItem}>
@@ -212,8 +212,8 @@ export function MarketIntelligence() {
                 </div>
               ))}
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
       </div>
 
       <div className={styles.twoCol}>
@@ -246,6 +246,7 @@ export function MarketIntelligence() {
                   universe: breadth.data.universe_count,
                 })}
               </p>
+              <AdjustmentNote />
             </>
           )}
         </Card>
@@ -280,6 +281,7 @@ export function MarketIntelligence() {
                   tickers: regime.data.tickers_with_sufficient_data,
                 })}
               </p>
+              <AdjustmentNote />
               {regime.data.reasons.length > 0 && (
                 <ul className={styles.compactList}>
                   {regime.data.reasons.map((r, i) => (

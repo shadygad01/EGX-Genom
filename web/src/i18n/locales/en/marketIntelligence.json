@@ -60,7 +60,7 @@
   },
   "breadthLiquidity": {
     "title": "Market Breadth & Liquidity",
-    "subtitle": "Advance/decline and volume breadth across the covered universe, split-and-dividend-adjusted",
+    "subtitle": "Advance/decline and volume breadth across the covered universe, on raw closing prices",
     "emptyTitle": "Not yet available",
     "emptyDetail": "Available once the first research cycle produces a reconstructed market state.",
     "advancers": "Advancers",
@@ -74,7 +74,7 @@
   },
   "marketRegime": {
     "title": "Market Regime",
-    "subtitle": "Trend and volatility over a trailing window, split-and-dividend-adjusted, equal-weighted across the covered universe",
+    "subtitle": "Trend and volatility over a trailing window, equal-weighted across the covered universe, on raw closing prices",
     "emptyTitle": "Not yet available",
     "emptyDetail": "Available once the first research cycle produces a reconstructed market state.",
     "trend": "Trend",

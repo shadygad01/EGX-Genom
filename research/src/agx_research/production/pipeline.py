@@ -116,6 +116,7 @@ from agx_research.meta.publication_gate import (
     LegalPublicationApproval,
 )
 from agx_research.meta.readiness import assess_decision_readiness
+from agx_research.runtime.instrumentation import MemoryWatch, memory_line
 from agx_research.meta.research_candidates import build_research_candidates
 from agx_research.orchestration.pipeline import DailyResearchPipeline
 from agx_research.papers.repository import PaperRepository
@@ -349,12 +350,17 @@ class ProductionPipeline:
         self.pattern_lookback_days = LIVE_PATTERN_LOOKBACK_DAYS if mode == ExecutionMode.LIVE else 0
 
         started_at = datetime.now()
+        # Sampled every 30s for the whole run: a job that is killed leaves no
+        # traceback, so a climbing sample series is the only evidence that the
+        # process was accumulating rather than the platform cutting it off.
+        watch = MemoryWatch(interval_seconds=30.0, label="run").start()
         stages: list[StageResult] = []
         errors: list[str] = []
         warnings: list[str] = []
 
         def execute(name: StageName, fn) -> StageResult:
             stage_started = datetime.now()
+            print(memory_line(f"stage={name.value} start"), flush=True)
             try:
                 status, detail, stage_warnings = fn()
             except Exception as exc:  # per-stage isolation -- never propagates
@@ -373,9 +379,23 @@ class ProductionPipeline:
                     detail=detail,
                     error=error,
                 )
+                print(
+                    memory_line(
+                        f"stage={name.value} failed "
+                        f"elapsed={(stage_completed - stage_started).total_seconds():.0f}s"
+                    ),
+                    flush=True,
+                )
                 stages.append(result)
                 return result
             stage_completed = datetime.now()
+            print(
+                memory_line(
+                    f"stage={name.value} done "
+                    f"elapsed={(stage_completed - stage_started).total_seconds():.0f}s"
+                ),
+                flush=True,
+            )
             warnings.extend(stage_warnings)
             result = StageResult(
                 name=name,
@@ -484,6 +504,7 @@ class ProductionPipeline:
                 # SUCCEEDED/PARTIAL around.
                 publish_canonical_dataset(staging_dir, canonical_dir=CANONICAL_PRODUCTION_DASHBOARD_DIR)
         finally:
+            watch.stop()
             # Staging cleanup must run even if the report write itself fails
             # (disk error, serialization error) -- not just when publish fails.
             if staging_dir is not None:

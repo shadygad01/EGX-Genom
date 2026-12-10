@@ -89,7 +89,8 @@
     "marketPe": "Market P/E",
     "marketCap": "Market Capitalisation",
     "dividendYield": "Dividend Yield",
-    "beta": "Beta"
+    "beta": "Beta",
+    "inputsAsOf": "Latest market snapshot behind these figures: {{date}}. This block is rebuilt only by a full research run, so the daily close refresh does not update it."
   },
   "executionPlan": {
     "title": "Technical Execution Plan",

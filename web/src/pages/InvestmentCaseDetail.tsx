@@ -340,6 +340,7 @@ export function InvestmentCaseDetail() {
           <EmptyState title={t("valuation.emptyTitle")} detail={t("valuation.emptyDetail")} />
         )}
         {readiness?.valuation && (readiness.valuation.latest_financial_period || readiness.valuation.latest_market_snapshot_date) && (
+          <>
           <div className={styles.grid}>
             <StatTile
               label={t("valuation.priceVsFairValue")}
@@ -357,6 +358,18 @@ export function InvestmentCaseDetail() {
             <StatTile label={t("valuation.dividendYield")} value={readiness.valuation.dividend_yield != null ? `${formatNumber(readiness.valuation.dividend_yield, 2)}%` : "—"} />
             <StatTile label={t("valuation.beta")} value={readiness.valuation.beta != null ? formatNumber(readiness.valuation.beta, 2) : "—"} />
           </div>
+          </>
+        )}
+        {/* A prices-only close refresh republishes the bundle without rebuilding this
+            block: decision_readiness.json is written by the full research run only.
+            Without its own date the tiles read as today's numbers next to today's
+            closes, which is how a days-old dividend yield passed for a live one. */}
+        {readiness?.valuation?.latest_market_snapshot_date && (
+          <p className={styles.note}>
+            {t("valuation.inputsAsOf", {
+              date: formatDate(readiness.valuation.latest_market_snapshot_date),
+            })}
+          </p>
         )}
       </Section>
 

@@ -208,3 +208,12 @@ a.listItemTitle:hover {
   font-size: var(--text-sm);
   color: var(--text-primary);
 }
+
+/* The valuation tiles are rebuilt only by a full research run, so they carry
+   their own market-snapshot date rather than borrowing the page's session. */
+.note {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: var(--leading-normal);
+}

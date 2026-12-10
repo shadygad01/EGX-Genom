@@ -49,13 +49,13 @@
   },
   "upcomingEvents": {
     "title": "Upcoming Earnings, Corporate Actions & Disclosures",
-    "subtitle": "Scheduled events across the covered universe",
+    "subtitle": "Corporate events with a recorded split ratio or dividend amount",
     "emptyTitle": "No scheduled events",
     "emptyDetail": "No known corporate events are upcoming for the covered universe."
   },
   "recentActions": {
     "title": "Recent Corporate Actions",
-    "subtitle": "Past corporate events across the covered universe",
+    "subtitle": "Past corporate events with a recorded split ratio or dividend amount",
     "emptyTitle": "No corporate actions recorded"
   },
   "breadthLiquidity": {

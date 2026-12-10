@@ -10,6 +10,7 @@ import { Meter } from "../components/primitives/Meter";
 import { Section } from "../components/primitives/Section";
 import { StatTile } from "../components/primitives/StatTile";
 import { EmptyState, ErrorState, LoadingState } from "../components/primitives/States";
+import { AdjustmentNote } from "../components/AdjustmentNote";
 import { dataProvider } from "../data/factory";
 import { LiveDecisionsUnavailableError, type MacroSnapshot } from "../data/DataProvider";
 import { useArtifact } from "../hooks/useArtifact";
@@ -229,6 +230,7 @@ export function CIODesk() {
           </div>
         )}
       </Card>
+      <AdjustmentNote />
 
       <Section title={t("executionDesk.title")} description={t("executionDesk.description")}>
         <Card title={t("executionDesk.actionable")} subtitle={t("executionDesk.staleData")}>
@@ -704,6 +706,7 @@ export function CIODesk() {
               />
               <StatTile label={t("portfolioSummary.positions")} value={portfolioSummary.data.position_count} />
             </div>
+            <AdjustmentNote />
             {portfolioSummary.data.sector_exposures.length > 0 && (
               <div className={styles.sectorList}>
                 {portfolioSummary.data.sector_exposures.map((s) => (

@@ -7,6 +7,9 @@
   "disclaimer": {
     "text": "AGX is an autonomous research scaffold, not a licensed investment advisor. Nothing here is investment advice or a recommendation to buy or sell any security -- verify independently and consult a licensed professional before acting."
   },
+  "disclosures": {
+    "pricesNotAdjusted": "Returns here are computed from raw closing prices. No live corporate-action feed exists, so a share split or a cash dividend is not adjusted for and reads as a price move, not a payout."
+  },
   "provenanceBanner": {
     "title": "Not production-generated:",
     "detailMissing": "No artifact provenance manifest was found for this data. It cannot be verified as a genuine GitHub Actions production run and may be stale, mock, or locally generated.",

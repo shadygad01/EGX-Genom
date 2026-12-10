@@ -41,6 +41,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -766,10 +767,23 @@ class ProductionPipeline:
         self.capability_decisions = []
         failures: list[str] = []
         for capability in Capability:
+            # Which capability owns the 79-minute collection stage is a fact
+            # nobody has measured yet: the price legs alone take about a second
+            # per ticker. Print it per capability so the next run answers it.
+            capability_started = time.monotonic()
+            print(memory_line(f"capability={capability.value} start"), flush=True)
             decision, results, capability_failures = engine.decide_and_execute(
                 capability,
                 service,
                 expected_records=EXPECTED_RECORDS_LIVE,
+            )
+            print(
+                memory_line(
+                    f"capability={capability.value} done "
+                    f"elapsed={time.monotonic() - capability_started:.0f}s "
+                    f"sources={len(results)} failures={len(capability_failures)}"
+                ),
+                flush=True,
             )
             self.capability_decisions.append(decision)
             for source_id, result in results.items():

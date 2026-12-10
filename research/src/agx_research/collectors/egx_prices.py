@@ -2,10 +2,12 @@
 
 The collector is intentionally one capability adapter: the exchange's own
 market-watch feed supplies the official close for the whole market in one
-request, Yahoo supplies deep history, StockAnalysis supplies the recent daily
-overlap, and Mubasher is a post-close snapshot fallback for a symbol that
-neither historical leg updates. Symbols are injected by the production
-``UniverseProvider``; this module owns no index constituent list.
+request, StockAnalysis supplies the recent daily history, and Mubasher is a
+post-close snapshot fallback for a symbol that leg has not updated. The Yahoo
+chart leg is no longer attempted: its robots.txt disallows the endpoint for
+every ticker, so it is a recorded dead source (see ``sources/catalog.py``)
+rather than a leg that fails once per symbol. Symbols are injected by the
+production ``UniverseProvider``; this module owns no index constituent list.
 """
 
 from __future__ import annotations
@@ -45,11 +47,11 @@ _TRADING_WEEKDAYS = {6, 0, 1, 2, 3}  # Sun..Thu, Monday=0
 def last_completed_session(now: datetime) -> date:
     """Newest EGX session whose close has already passed.
 
-    The historical legs (Yahoo, StockAnalysis) publish today's bar only after
-    the exchange settles it, so before that the newest usable close is the
-    previous session's. Judging staleness against this date instead of a
-    three-day window is what lets the post-close snapshot leg fill a close the
-    history legs have not published yet.
+    The history leg (StockAnalysis) publishes today's bar only after the
+    exchange settles it, so before that the newest usable close is the previous
+    session's. Judging staleness against this date instead of a three-day window
+    is what lets the post-close snapshot leg fill a close the history leg has
+    not published yet.
     """
     local = now.astimezone(_CAIRO)
     day = local.date()
@@ -251,13 +253,13 @@ class EgxCompositePriceCollector(Collector):
 
     def _fetch_symbol(self, ticker: str, now: datetime) -> list[RawDocument]:
         documents: list[RawDocument] = []
-        yahoo_latest = None
-        yahoo = self._try_fetch(ticker, "yahoo", (self.yahoo_url(ticker),))
-        if yahoo:
-            url, payload = yahoo
-            yahoo_latest = self._latest_yahoo_date(payload)
-            documents.append(self._document("yahoo", ticker, url, payload))
-
+        # The Yahoo chart endpoint is no longer attempted. Its robots.txt
+        # disallows /v8/finance/chart/ for every ticker (verified 2026-12-10
+        # across all eleven holdings), so the leg could only ever fail, and a
+        # per-ticker failure line for a source that is never allowed to be
+        # fetched buries the failures that matter. Prices are carried by the
+        # exchange's own market watch and StockAnalysis, which still
+        # cross-check each other session by session.
         stock = self._try_fetch(ticker, "stockanalysis", self.stockanalysis_urls(ticker))
         stock_latest = None
         if stock:
@@ -266,14 +268,13 @@ class EgxCompositePriceCollector(Collector):
             documents.append(self._document("stockanalysis", ticker, url, payload))
 
         # Mubasher exposes an intraday snapshot, not a dated historical API.
-        # Use it after the Sun-Thu close whenever neither history leg has the
-        # last completed session yet -- that is exactly the window in which a
-        # table claiming "today" would otherwise show a two-day-old close.
+        # Use it after the Sun-Thu close whenever the history leg has not got
+        # the last completed session yet -- that is exactly the window in which
+        # a table claiming "today" would otherwise show a two-day-old close.
         session = last_completed_session(now)
-        stale_yahoo = yahoo_latest is None or yahoo_latest < session
         stale_stock = stock_latest is None or stock_latest < session
         market_closed = now.weekday() in {6, 0, 1, 2, 3} and now.time() >= _MARKET_CLOSE
-        if stale_yahoo and stale_stock and market_closed:
+        if stale_stock and market_closed:
             mubasher = self._try_fetch(ticker, "mubasher", (self.mubasher_url(ticker),))
             if mubasher:
                 url, payload = mubasher
@@ -327,7 +328,7 @@ class EgxCompositePriceCollector(Collector):
             documents.extend(document for future in futures for document in future.result())
         if not documents:
             raise RuntimeError(
-                "Every Yahoo, StockAnalysis and eligible Mubasher request failed; "
+                "Every StockAnalysis and eligible Mubasher request failed; "
                 "no EGX price document was collected."
             )
         return documents

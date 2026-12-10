@@ -85,14 +85,30 @@ def seed_sources() -> list[SourceSpec]:
             conflict_priority=70,
             priority=100,
             supported_entities=["UniverseProvider EGX tickers"],
-            supported_event_types=["market", "corporate"],
+            supported_event_types=["market"],
             notes=(
+                "The Yahoo leg is no longer attempted: its robots.txt disallows "
+                "/v8/finance/chart/ for every ticker (verified 2026-12-10 across all "
+                "eleven holdings), so attempting it could only add a failure line per "
+                "ticker for a source that is never allowed to be fetched. Prices are "
+                "carried by the exchange market watch and StockAnalysis, which still "
+                "cross-check each other session by session, with Mubasher as the "
+                "post-close snapshot when StockAnalysis lacks the session. "
                 "Live feasibility probes dated 2026-07-26 measured Yahoo at 91/101 and "
                 "StockAnalysis at 99/101, with union coverage 101/101. The single composite "
                 "adapter is deliberate: fallback is evaluated per ticker, so partial success "
                 "cannot cause the capability engine to abandon uncovered constituents. Raw "
                 "document URLs retain provider=ticker provenance. No constituent list is "
-                "embedded; production injects the current UniverseProvider symbols."
+                "embedded; production injects the current UniverseProvider symbols. "
+                "Corporate actions are a KNOWN-DEAD capability as of 2026-12-10: the only "
+                "source of the numeric payloads data.adjustments.compute_adjusted_closes "
+                "needs (details.split_ratio, details.dividend_amount) was this composite's "
+                "Yahoo events block, and that leg is no longer attempted, so this source "
+                "emits no corporate events and adjusted closes fall back to raw closes. "
+                "eac_egx_disclosures still classifies announcement headlines into event "
+                "types, but a headline carries no ratio or amount, so it cannot substitute. "
+                "Nothing may describe this source as covering corporate actions until a "
+                "first-party source that publishes the numeric detail is wired."
             ),
         ),
         _spec(
@@ -758,7 +774,13 @@ def seed_sources() -> list[SourceSpec]:
                 "(already IMPLEMENTED, operated under the repository owner's own authorization "
                 "-- see that spec's license note); no separate standalone collector will be "
                 "built against this id, so it is disabled rather than left as a fake 'planned' "
-                "work item. See docs/ACQUISITION_STRATEGY.md's Price Data Feasibility Mission."
+                "work item. See docs/ACQUISITION_STRATEGY.md's Price Data Feasibility Mission. "
+                "Its chart payload also carried the dividends and splits events block, which "
+                "was the only source of the numeric split ratio and dividend amount behind "
+                "price adjustment; that role ended 2026-12-10, when robots.txt was confirmed "
+                "to disallow the endpoint for every ticker and the leg stopped being fetched. "
+                "Corporate actions are therefore recorded as a known-dead capability on "
+                "egx_price_composite, not silently covered here."
             ),
         ),
         _spec(

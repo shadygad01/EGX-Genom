@@ -189,9 +189,24 @@ jobs:
 
           # 2. Already complete: every holding has the last completed
           #    session's close, so there is nothing new to collect.
-          holdings_path = Path("research/data/holdings.json")
+          # The step's working directory is research/, so the holdings config
+          # is data/holdings.json here, not research/data/holdings.json. Getting
+          # that wrong made this branch unreachable in production: the file was
+          # never found, so every scheduled run collected a full two hours
+          # instead of exiting in seconds (2026-12-10, run 48485431539).
+          holdings_path = next(
+              (
+                  candidate
+                  for candidate in (
+                      Path("data/holdings.json"),
+                      Path("research/data/holdings.json"),
+                  )
+                  if candidate.exists()
+              ),
+              None,
+          )
           prices_dir = Path("data/production/prices")
-          if holdings_path.exists():
+          if holdings_path is not None:
               tickers = [
                   row["ticker"]
                   for row in json.loads(holdings_path.read_text(encoding="utf-8")).get("holdings", [])

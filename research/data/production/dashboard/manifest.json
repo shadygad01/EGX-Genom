@@ -1,0 +1,11 @@
+{
+  "generated_at": "2026-12-10T16:48:57.004932",
+  "generator_version": "1.0.0",
+  "git_commit": "a54d5bd8742e8dd6965dc3f9933a811a5c968626",
+  "pipeline_mode": "live",
+  "repository": "shadygad01/EGX-Genom",
+  "schema_version": "1",
+  "source_data_as_of": "2026-12-10",
+  "workflow_name": "Deploy web dashboard to GitHub Pages",
+  "workflow_run_id": "48597210212"
+}

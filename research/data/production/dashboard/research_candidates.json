@@ -1,0 +1,231 @@
+[
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7683,
+    "current_price": 10.72,
+    "dcf_per_share": 0.0,
+    "decision": "watchlist",
+    "discount_pct": 0.478,
+    "expected_return": 1.0222,
+    "financial_periods": 21,
+    "included_models": [
+      "earnings_power",
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-09",
+    "macro_series": 2,
+    "market_pe": 5.04,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 23,
+    "price_to_book": 0.43500169214074536,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 21.6775,
+    "ticker": "ORHD",
+    "time_to_target_days": 252
+  },
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7667,
+    "current_price": 13.6,
+    "dcf_per_share": -68.7971,
+    "decision": "watchlist",
+    "discount_pct": 0.4026,
+    "expected_return": 0.8952,
+    "financial_periods": 22,
+    "included_models": [
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-08",
+    "macro_series": 2,
+    "market_pe": 3.63,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 21,
+    "price_to_book": 0.6072853615539144,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 25.7744,
+    "ticker": "EXPA",
+    "time_to_target_days": 252
+  },
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7675,
+    "current_price": 6.36,
+    "dcf_per_share": -0.0,
+    "decision": "watchlist",
+    "discount_pct": 0.3757,
+    "expected_return": 0.6967,
+    "financial_periods": 20,
+    "included_models": [
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-08",
+    "macro_series": 2,
+    "market_pe": 3.09,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 22,
+    "price_to_book": 0.7755128003824912,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 10.791,
+    "ticker": "MASR",
+    "time_to_target_days": 252
+  },
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7675,
+    "current_price": 23.91,
+    "dcf_per_share": 0.0,
+    "decision": "watchlist",
+    "discount_pct": 0.2116,
+    "expected_return": 0.4727,
+    "financial_periods": 20,
+    "included_models": [
+      "ddm",
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-08",
+    "macro_series": 2,
+    "market_pe": 4.6,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 22,
+    "price_to_book": 1.2378619408997107,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 35.2111,
+    "ticker": "CIEB",
+    "time_to_target_days": 252
+  },
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7675,
+    "current_price": 21.3,
+    "dcf_per_share": -0.0001,
+    "decision": "watchlist",
+    "discount_pct": 0.1004,
+    "expected_return": 0.1573,
+    "financial_periods": 19,
+    "included_models": [
+      "earnings_power",
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-08",
+    "macro_series": 2,
+    "market_pe": 9.21,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 22,
+    "price_to_book": 0.6220940823084218,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 24.6502,
+    "ticker": "GBCO",
+    "time_to_target_days": 252
+  },
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7675,
+    "current_price": 36.82,
+    "dcf_per_share": -0.0,
+    "decision": "watchlist",
+    "discount_pct": 0.0332,
+    "expected_return": 0.0728,
+    "financial_periods": 19,
+    "included_models": [
+      "earnings_power",
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-08",
+    "macro_series": 2,
+    "market_pe": 7.16,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 22,
+    "price_to_book": 0.9915017959691514,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 39.501,
+    "ticker": "ENGC",
+    "time_to_target_days": 252
+  },
+  {
+    "as_of": "2026-12-09",
+    "confidence": 0.7675,
+    "current_price": 39.39,
+    "dcf_per_share": -0.0002,
+    "decision": "watchlist",
+    "discount_pct": 0.0473,
+    "expected_return": 0.0496,
+    "financial_periods": 21,
+    "included_models": [
+      "earnings_power",
+      "pb",
+      "pe",
+      "residual_income"
+    ],
+    "latest_price_date": "2026-12-08",
+    "macro_series": 2,
+    "market_pe": 7.84,
+    "next_actions": [
+      "Improve company-name/ticker matching against news.",
+      "Restore at least three recent macro series."
+    ],
+    "price_observations": 22,
+    "price_to_book": 1.0012389930607377,
+    "primary_blockers": [
+      "No news or corporate event linked to the ticker within the window.",
+      "The macro context has fewer than three complete series."
+    ],
+    "status": "research_candidate",
+    "target_price": 41.344,
+    "ticker": "LCSW",
+    "time_to_target_days": 252
+  }
+]

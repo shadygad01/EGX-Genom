@@ -1,0 +1,11 @@
+{
+  "by_status": {
+    "promoted": 216
+  },
+  "failed": 0,
+  "generated_at": "2026-12-10T16:48:53.186068",
+  "knowledge_objects": 216,
+  "pipeline_run_date": "2026-12-09",
+  "runs": 56,
+  "succeeded": 31
+}

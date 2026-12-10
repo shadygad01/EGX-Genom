@@ -87,6 +87,13 @@ def seed_sources() -> list[SourceSpec]:
             supported_entities=["UniverseProvider EGX tickers"],
             supported_event_types=["market", "corporate"],
             notes=(
+                "The Yahoo leg is no longer attempted: its robots.txt disallows "
+                "/v8/finance/chart/ for every ticker (verified 2026-12-10 across all "
+                "eleven holdings), so attempting it could only add a failure line per "
+                "ticker for a source that is never allowed to be fetched. Prices are "
+                "carried by the exchange market watch and StockAnalysis, which still "
+                "cross-check each other session by session, with Mubasher as the "
+                "post-close snapshot when StockAnalysis lacks the session. "
                 "Live feasibility probes dated 2026-07-26 measured Yahoo at 91/101 and "
                 "StockAnalysis at 99/101, with union coverage 101/101. The single composite "
                 "adapter is deliberate: fallback is evaluated per ticker, so partial success "

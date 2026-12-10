@@ -251,12 +251,14 @@ class EgxCompositePriceCollector(Collector):
 
     def _fetch_symbol(self, ticker: str, now: datetime) -> list[RawDocument]:
         documents: list[RawDocument] = []
+        # The Yahoo chart endpoint is no longer attempted. Its robots.txt
+        # disallows /v8/finance/chart/ for every ticker (verified 2026-12-10
+        # across all eleven holdings), so the leg could only ever fail, and a
+        # per-ticker failure line for a source that is never allowed to be
+        # fetched buries the failures that matter. Prices are carried by the
+        # exchange's own market watch and StockAnalysis, which still
+        # cross-check each other session by session.
         yahoo_latest = None
-        yahoo = self._try_fetch(ticker, "yahoo", (self.yahoo_url(ticker),))
-        if yahoo:
-            url, payload = yahoo
-            yahoo_latest = self._latest_yahoo_date(payload)
-            documents.append(self._document("yahoo", ticker, url, payload))
 
         stock = self._try_fetch(ticker, "stockanalysis", self.stockanalysis_urls(ticker))
         stock_latest = None
@@ -266,8 +268,8 @@ class EgxCompositePriceCollector(Collector):
             documents.append(self._document("stockanalysis", ticker, url, payload))
 
         # Mubasher exposes an intraday snapshot, not a dated historical API.
-        # Use it after the Sun-Thu close whenever neither history leg has the
-        # last completed session yet -- that is exactly the window in which a
+        # Use it after the Sun-Thu close whenever the surviving history leg has
+        # not got the last completed session yet -- that is exactly the window in which a
         # table claiming "today" would otherwise show a two-day-old close.
         session = last_completed_session(now)
         stale_yahoo = yahoo_latest is None or yahoo_latest < session

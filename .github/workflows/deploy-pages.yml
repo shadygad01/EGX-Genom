@@ -235,6 +235,49 @@ jobs:
           ALREADY_RAN=$(printf '%s' "$ALREADY_RAN" | tail -n 1)
           echo "already_ran=$ALREADY_RAN" >> "$GITHUB_OUTPUT"
 
+      # A skip used to end as a green run that published nothing: on 2026-12-10
+      # four scheduled runs reported success while the page sat a session behind,
+      # which is how five days passed with a passing tick on top of it. A skip is
+      # now a distinct outcome. When the page is already current the run says so
+      # in a notice; when it is behind the last completed session the run fails
+      # and names what it did not collect. Nothing publishes either way.
+      - name: Report what this run collected (skip is not success)
+        if: steps.check_run.outputs.already_ran == 'true'
+        run: |
+          set -euo pipefail
+          published=$(uv run python - <<'PY'
+          import json
+          from pathlib import Path
+          for candidate in (
+              Path("data/production/dashboard/holdings_valuation.json"),
+              Path("../web/public/data/holdings_valuation.json"),
+          ):
+              if candidate.exists():
+                  payload = json.loads(candidate.read_text(encoding="utf-8"))
+                  print(payload.get("as_of") or "unknown")
+                  break
+          else:
+              print("missing")
+          PY
+          )
+          session=$(uv run python - <<'PY'
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from agx_research.collectors.egx_prices import last_completed_session
+          print(last_completed_session(datetime.now(ZoneInfo("Africa/Cairo"))).isoformat())
+          PY
+          )
+          echo "published_session=$published last_completed_session=$session" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$published" = "missing" ]; then
+            echo "::error::No published bundle to inspect: this run collected nothing and there is nothing on the site."
+            exit 1
+          fi
+          if [ "$published" != "$session" ]; then
+            echo "::error::Collected nothing: the published bundle is on $published while the last completed session is $session, so the page is a session behind."
+            exit 1
+          fi
+          echo "::notice::Collected nothing because the published bundle already carries $session; nothing to do."
+
       - name: Refresh free macroeconomic data
         if: steps.check_run.outputs.already_ran != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |

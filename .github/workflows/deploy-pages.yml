@@ -58,16 +58,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # Stage 1: decide whether this run collects anything, and say so plainly.
+  # Small and fast on purpose: it is the stage that has to be readable when a
+  # later one dies.
+  gate:
     runs-on: ubuntu-latest
-    # Live collection covers 101 tickers across multiple verified financial
-    # sources. Public endpoints can take several hours for a complete 101-ticker
-    # run. The former 120-minute cap cancelled valid production runs before
-    # artifact validation, leaving Pages on the last snapshot.
-    timeout-minutes: 330
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: research
+    outputs:
+      already_ran: ${{ steps.check_run.outputs.already_ran }}
     steps:
       - uses: actions/checkout@v4
       # Fails loudly here if the repo's Pages source isn't set to "GitHub
@@ -76,10 +77,6 @@ jobs:
       # builder last published.
       - uses: actions/configure-pages@v5
       - uses: astral-sh/setup-uv@v3
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - run: uv sync
 
       # Cross-run persistence (TD-40): without this, `--data-dir` below
@@ -242,44 +239,86 @@ jobs:
       # in a notice; when it is behind the last completed session the run fails
       # and names what it did not collect. Nothing publishes either way.
       - name: Report what this run collected (skip is not success)
-        if: steps.check_run.outputs.already_ran == 'true'
+        id: skip_report
         run: |
           set -euo pipefail
-          published=$(uv run python - <<'PY'
-          import json
-          from pathlib import Path
-          for candidate in (
-              Path("data/production/dashboard/holdings_valuation.json"),
-              Path("../web/public/data/holdings_valuation.json"),
-          ):
-              if candidate.exists():
-                  payload = json.loads(candidate.read_text(encoding="utf-8"))
-                  print(payload.get("as_of") or "unknown")
-                  break
-          else:
-              print("missing")
-          PY
-          )
-          session=$(uv run python - <<'PY'
-          from datetime import datetime
-          from zoneinfo import ZoneInfo
-          from agx_research.collectors.egx_prices import last_completed_session
-          print(last_completed_session(datetime.now(ZoneInfo("Africa/Cairo"))).isoformat())
-          PY
-          )
-          echo "published_session=$published last_completed_session=$session" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$published" = "missing" ]; then
-            echo "::error::No published bundle to inspect: this run collected nothing and there is nothing on the site."
-            exit 1
-          fi
-          if [ "$published" != "$session" ]; then
-            echo "::error::Collected nothing: the published bundle is on $published while the last completed session is $session, so the page is a session behind."
-            exit 1
-          fi
-          echo "::notice::Collected nothing because the published bundle already carries $session; nothing to do."
+          # A skip is not a success. When the gate decided this run collects
+          # nothing, the one thing that must still happen is saying what the
+          # site is actually carrying: a warning when the published bundle
+          # already has the last completed session, an error naming both dates
+          # when it does not. The judgement lives in
+          # agx_research/ops/skip_report.py so its failure half is tested.
+          uv run python -m agx_research.ops.skip_report | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # Stage 2: the long one. Collection, dashboard validation and the state
+  # push all happen here, because the production state is hundreds of
+  # megabytes and cannot be handed to another job as an artifact; what travels
+  # is the dashboard bundle the next two stages judge.
+  collect:
+    needs: gate
+    if: needs.gate.outputs.already_ran != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    defaults:
+      run:
+        working-directory: research
+    steps:
+      - uses: actions/checkout@v4
+      # Fails loudly here if the repo's Pages source isn't set to "GitHub
+      # Actions" (Settings > Pages > Build and deployment), instead of the
+      # site silently continuing to serve whatever the legacy branch-based
+      # builder last published.
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync
+
+      # Cross-run persistence (TD-40): without this, `--data-dir` below
+      # would be a brand-new, empty directory every single day -- every
+      # calendar day's research cycle would start from an empty
+      # KnowledgeStore/AlphaGenome/EventRepository/run ledger, never
+      # carrying yesterday's promoted knowledge or accumulated news/event
+      # history forward, even though real multi-year price history has
+      # always been available. Same restore-before-run discipline
+      # discovery.yml already uses for its own data, just auto-committed
+      # (never PR-gated) -- this is accumulated operational state, not
+      # evidence for a human to review line by line.
+      - name: Restore prior production state from production/state-latest
+        run: |
+          mkdir -p data/production
+          if git ls-remote --exit-code --heads origin production/state-latest > /dev/null 2>&1; then
+            git fetch origin production/state-latest
+            git archive origin/production/state-latest -- data/production | tar -x || true
+            if compgen -G 'data/production/raw_documents.json.gz.part-*' > /dev/null; then
+              cat data/production/raw_documents.json.gz.part-* > data/production/raw_documents.json.gz
+              rm data/production/raw_documents.json.gz.part-*
+            fi
+            if [ -f data/production/raw_documents.json.gz ]; then
+              gzip -d data/production/raw_documents.json.gz
+            fi
+            if compgen -G 'data/production/provenance_index.json.gz.part-*' > /dev/null; then
+              cat data/production/provenance_index.json.gz.part-* > data/production/provenance_index.json.gz
+              rm data/production/provenance_index.json.gz.part-*
+            fi
+            for first in data/production/*.json.gz.part-aa; do [ -f "$first" ] || continue; gz="${first%.part-aa}"; cat "$gz".part-* > "$gz"; rm "$gz".part-*; done
+            for gz in data/production/*.json.gz; do [ -f "$gz" ] || continue; gzip -d "$gz"; done
+                        if [ -f data/production/provenance_index.json.gz ]; then
+              gzip -d data/production/provenance_index.json.gz
+            fi
+          fi
+
+      # Persistence means today's date could already have a SUCCEEDED
+      # RunRecord in the state just restored (e.g. this workflow's own
+      # `schedule` trigger and a same-day `push` trigger both firing) --
+      # `RuntimeEngine.run_day` has no built-in same-date dedup (by
+      # design: `run_range` replay/backfill needs to be able to re-run a
+      # date on purpose), so re-running the research pipeline here would
+      # append a second, near-duplicate set of hypotheses/findings for a
+      # date already recorded. Checked via the real `RunRecordRepository`
+      # model, not a hand-rolled JSON scan.
       - name: Refresh free macroeconomic data
-        if: steps.check_run.outputs.already_ran != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: needs.gate.outputs.already_ran != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           uv run python scripts/fetch_macro_data.py
           mkdir -p data/production/macro
@@ -307,13 +346,12 @@ jobs:
       # honest "nothing promoted yet" from real data is an expected result,
       # not a failure.
       - name: Run the complete production pipeline (live data)
-        if: steps.check_run.outputs.already_ran != 'true' && !inputs.prices_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: needs.gate.outputs.already_ran != 'true' && !inputs.prices_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           uv run python -m agx_research.cli --data-dir data/production \
             run --date "$(date -u +%F)" --mode live --dashboard-out ../web/public/data
-
       - name: Publish the last validated snapshot (code push or prices-only refresh)
-        if: steps.check_run.outputs.already_ran != 'true' && (github.event_name == 'push' || inputs.prices_only)
+        if: needs.gate.outputs.already_ran != 'true' && (github.event_name == 'push' || inputs.prices_only)
         run: |
           # A code push publishes the LAST VALIDATED RUN's artifact bundle, not
           # the JSON tracked in main. Publishing the tracked files was a real
@@ -414,24 +452,21 @@ jobs:
         run: |
           uv run python -m agx_research.cli --data-dir data/production collect \
             --source egx_price_composite --expected-records 1 --market-watch-only
-
       - name: Rebuild the holdings valuation from the collected closes
         if: github.event_name == 'workflow_dispatch' && inputs.prices_only
         run: |
           uv run python -m agx_research.cli --data-dir data/production export-dashboard \
             --out ../web/public/data --holdings
-
       - name: Copy Discovery workflow evidence into the dashboard data dir (if present)
-        if: steps.check_run.outputs.already_ran != 'true'
+        if: needs.gate.outputs.already_ran != 'true'
         run: |
           for f in discovery_report.json discovery_metrics.json endpoint_candidates.json; do
             if [ -f "data/discovery/$f" ]; then
               cp "data/discovery/$f" "../web/public/data/$f"
             fi
           done
-
       - name: Validate dashboard JSON artifacts
-        if: steps.check_run.outputs.already_ran != 'true'
+        if: needs.gate.outputs.already_ran != 'true'
         # Publishing partial, explicitly measured coverage is valid. The
         # validator still rejects malformed, stale, or internally inconsistent
         # financial artifacts; missing tickers remain visible in the coverage
@@ -458,7 +493,7 @@ jobs:
       # from, and a feature-branch test run overwriting it would corrupt
       # that continuity for everyone, not just the branch under test.
       - name: Persist updated production state to production/state-latest
-        if: steps.check_run.outputs.already_ran != 'true' && github.event_name != 'push' && github.ref == 'refs/heads/main'
+        if: needs.gate.outputs.already_ran != 'true' && github.event_name != 'push' && github.ref == 'refs/heads/main'
         working-directory: .
         run: |
           git config user.name "agx-production-bot"
@@ -516,7 +551,7 @@ jobs:
       # below is fast (local JSON reads, no extra network calls) and
       # genuinely useful for monitoring any future deploy's health.
       - name: Show per-collector live results
-        if: steps.check_run.outputs.already_ran != 'true'
+        if: needs.gate.outputs.already_ran != 'true'
         run: |
           uv run python -c "
           import json
@@ -548,7 +583,7 @@ jobs:
       # run writes, so on a prices-only refresh it must not stop a bundle that
       # has already validated from being deployed.
       - name: Show acquisition decisions (every capability, ranked strategies, outcome)
-        if: steps.check_run.outputs.already_ran != 'true' && github.event_name != 'push'
+        if: needs.gate.outputs.already_ran != 'true' && github.event_name != 'push'
         continue-on-error: true
         run: |
           uv run python -c "
@@ -560,17 +595,109 @@ jobs:
                   print(f\"    rank={a['rank']:<2} {a['source_id']:<20} {a['outcome']:<10} \"
                         f\"score={a['composite_score']:.3f} {a['reason']}\")
           "
+      - name: Upload the dashboard bundle for the next stage
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-bundle
+          path: web/public/data
+          if-no-files-found: error
+          retention-days: 7
 
+  # Stage 3: validate the bundle as it arrived and mark the session it was
+  # built from. The marker is what stage 4 trusts; without it there is nothing
+  # that says which session the page would be showing.
+  validate:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: research
+    outputs:
+      session: ${{ steps.marker.outputs.session }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync
+      - name: Download the dashboard bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: dashboard-bundle
+          path: web/public/data
+      - name: Validate dashboard JSON artifacts
+        run: uv run python -m agx_research.cli validate-dashboard --dir ../web/public/data
+      - name: Mark the session this bundle was built from
+        id: marker
+        run: |
+          set -euo pipefail
+          uv run python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          from agx_research.ops.skip_report import current_session
+
+          bundle = Path("../web/public/data")
+          holdings = json.loads((bundle / "holdings_valuation.json").read_text(encoding="utf-8"))
+          marker = {
+              "session": holdings.get("as_of"),
+              "last_completed_session_at_validation": current_session(),
+              "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+              "git_commit": os.environ.get("GITHUB_SHA"),
+              "validated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+          }
+          (bundle / "stage3_marker.json").write_text(
+              json.dumps(marker, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          print(f"stage3 marker: session={marker['session']}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"session={marker['session']}\n")
+          PY
+          cat ../web/public/data/stage3_marker.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the validated bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-bundle
+          path: web/public/data
+          if-no-files-found: error
+          retention-days: 7
+
+  # Stage 4: build the page and decide whether it may be published as
+  # current. When stage 3's marker disagrees with the last completed session
+  # the bundle is still deployed, but with a publish_status.json that names
+  # both dates and a banner the page renders; the run goes red in the guard
+  # job below. Leaving the old page standing silently would be worse: it would
+  # look current and nothing would say otherwise.
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      withheld: ${{ steps.gate.outputs.withheld }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync
+        working-directory: research
+      - name: Download the validated bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: validated-bundle
+          path: web/public/data
+      - name: Decide whether this bundle may be published as current
+        id: gate
+        working-directory: research
+        run: |
+          set -euo pipefail
+          uv run python -m agx_research.ops.publish_gate ../web/public/data
+          cat ../web/public/data/publish_status.json >> "$GITHUB_STEP_SUMMARY"
       - run: npm install
-        if: steps.check_run.outputs.already_ran != 'true'
-        working-directory: .
       - run: npm run build -w web
-        if: steps.check_run.outputs.already_ran != 'true'
-        working-directory: .
-
       - name: Verify build output has an index.html and every production artifact at its root
-        if: steps.check_run.outputs.already_ran != 'true'
-        working-directory: .
         run: |
           test -f web/dist/index.html
           test -f web/dist/404.html
@@ -580,34 +707,21 @@ jobs:
                    runtime_status dashboard_metrics mission_status execution_report \
                    decision_readiness research_candidates ticker_data_gap_report source_truth \
                    decision_performance decision_history system_maturity \
-                   financial_statements financial_coverage; do
+                   financial_statements financial_coverage publish_status; do
             if [ ! -f "web/dist/data/$f.json" ]; then
               echo "missing built artifact: web/dist/data/$f.json"
               missing=1
             fi
           done
           test "$missing" -eq 0
-
       - uses: actions/upload-pages-artifact@v3
-        if: steps.check_run.outputs.already_ran != 'true'
         with:
           path: web/dist
 
-    outputs:
-      already_ran: ${{ steps.check_run.outputs.already_ran }}
-
   deploy:
-    needs: build
-    # The `github-pages` environment's default deployment-branch policy
-    # only allows `main` to deploy; a manual workflow_dispatch test run on
-    # any other branch would otherwise fail this job instantly (0 steps
-    # ever run) with a misleading top-level workflow "failure", even though
-    # `build` (the actual production pipeline run) succeeded. Gate it
-    # explicitly so a feature-branch test run reports an honest "skipped"
-    # deploy instead of a false failure. Also skipped outright when `build`
-    # found today's date already ran (see its own steps.check_run) --
-    # nothing new to publish, and no `upload-pages-artifact` was produced.
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.already_ran != 'true'
+    needs: publish
+    # Only main may deploy (the github-pages environment's own branch policy).
+    if: github.ref == 'refs/heads/main' && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -615,3 +729,29 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Two things can leave the reader looking at a page that is not what this run
+  # produced: a withheld publish, and a deploy that reports success while the
+  # site does not update. The first is caught here; the second by reading the
+  # live page straight after the deploy, rather than waiting for the next run.
+  guard:
+    needs: [publish, deploy, validate]
+    if: always() && github.ref == 'refs/heads/main' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: research
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync
+      - name: "Fail the run: the published page is a session behind"
+        if: needs.publish.outputs.withheld == 'true'
+        run: |
+          echo "::error::Publish withheld: the bundle stage 3 marked is older than the last completed session. The page is live with a withheld banner; see publish_status.json in the run's bundle."
+          exit 1
+      - name: Verify the live page is serving the bundle this run published
+        if: needs.publish.outputs.withheld != 'true'
+        run: |
+          set -euo pipefail
+          uv run python -m agx_research.ops.verify_deploy "${{ needs.validate.outputs.session }}"

@@ -349,6 +349,19 @@ export interface ArtifactPublicationManifest {
   schema_version: string;
 }
 
+/** Stage 4's decision about the bundle this page is serving
+ * (agx_research/ops/publish_gate.py, written by the deploy workflow).
+ * Absent on bundles published before the gate existed, which is why the
+ * banner that reads it renders nothing rather than warning. */
+export interface PublishStatus {
+  status: "published" | "withheld";
+  bundle_session: string;
+  last_completed_session: string;
+  reason: string | null;
+  workflow_run_id: string | null;
+  generated_at: string | null;
+}
+
 export type DecisionAction = "buy_candidate" | "watch" | "avoid" | "abstain";
 export type PublicationStatus = "research_only" | "publication_ready";
 export type PriceConditionOperator = "at_or_below" | "below" | "not_applicable";

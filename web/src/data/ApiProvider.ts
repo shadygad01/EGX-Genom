@@ -229,6 +229,12 @@ export class ApiProvider implements DashboardDataProvider {
     return fetchJson<ArtifactPublicationManifest | null>("/manifest");
   }
 
+  // The publish gate's record is written by the static publication; the API
+  // has no route for it, so this is honestly null rather than invented.
+  getPublishStatus(): Promise<import("../types").PublishStatus | null> {
+    return Promise.resolve(null);
+  }
+
   // The HTTP API does not serve the investor's holdings table yet; the
   // static publication is the only producer, so this is honestly null here.
   getHoldingsValuation(): Promise<import("../types").HoldingsValuationReport | null> {

@@ -50,6 +50,44 @@ def test_main_refuses_to_run_without_a_published_session(capsys):
 
 def test_main_reads_the_live_page(monkeypatch, capsys):
     monkeypatch.setattr(verify_deploy, "live_session", lambda _url: "2026-12-10")
+    monkeypatch.setattr(verify_deploy.time, "sleep", lambda _s: None)
 
     assert verify_deploy.main(["2026-12-10"]) == 0
     assert "::notice::" in capsys.readouterr().out
+
+
+def test_a_page_that_lags_the_deploy_passes_once_it_catches_up(capsys):
+    reads = iter(["2026-12-09", "2026-12-09", "2026-12-10"])
+    slept: list[float] = []
+
+    exit_code = verify_deploy.verify_after_deploy(
+        "2026-12-10", lambda: next(reads), sleep=slept.append
+    )
+
+    assert exit_code == 0
+    assert slept == [10.0, 10.0]
+    assert "::notice::" in capsys.readouterr().out
+
+
+def test_a_page_that_never_catches_up_is_still_red(capsys):
+    slept: list[float] = []
+
+    exit_code = verify_deploy.verify_after_deploy(
+        "2026-12-10", lambda: "2026-12-09", attempts=3, sleep=slept.append
+    )
+
+    assert exit_code == 1
+    assert len(slept) == 2
+    out = capsys.readouterr().out
+    assert "::error::" in out
+    assert "2026-12-09" in out and "2026-12-10" in out
+
+
+def test_an_unreadable_page_is_retried_before_it_is_red():
+    reads = iter([skip_report.UNREACHABLE, skip_report.UNREACHABLE, "2026-12-10"])
+
+    exit_code = verify_deploy.verify_after_deploy(
+        "2026-12-10", lambda: next(reads), sleep=lambda _s: None
+    )
+
+    assert exit_code == 0

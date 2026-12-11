@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 
 from agx_research.ops.skip_report import (
     LIVE_BUNDLE_URL,
@@ -53,6 +54,34 @@ def verify(published: str, live: str, stream=None) -> int:
     return 1
 
 
+def verify_after_deploy(
+    published: str,
+    fetch,
+    *,
+    attempts: int = 12,
+    interval: float = 10.0,
+    sleep=time.sleep,
+    stream=None,
+) -> int:
+    """Poll the live page before calling the deploy failed.
+
+    Pages propagation is asynchronous: for seconds to a couple of minutes after
+    a good deploy the published JSON still carries the previous session, and a
+    transient network error looks the same as a stale site. Failing on the first
+    read would red a healthy run, and an alarm that cries wolf is worse than no
+    alarm. Twelve reads ten seconds apart covers about two minutes; the final
+    answer is still red.
+    """
+    live = None
+    for attempt in range(1, attempts + 1):
+        live = fetch()
+        if live == published:
+            break
+        if attempt < attempts:
+            sleep(interval)
+    return verify(published, live, stream)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if not args or not args[0]:
@@ -60,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     published = args[0]
     url = cache_busted_url(run_id=os.environ.get("GITHUB_RUN_ID"))
-    return verify(published, live_session(url))
+    return verify_after_deploy(published, lambda: live_session(url))
 
 
 if __name__ == "__main__":

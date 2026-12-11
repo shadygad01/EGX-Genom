@@ -11,6 +11,7 @@ import type {
   AcquisitionDecision,
   ArtifactPublicationManifest,
   CapitalAllocationPlan,
+  PublishStatus,
   CollectorStatusRow,
   DashboardMetrics,
   DashboardSystemStatus,
@@ -179,6 +180,12 @@ export interface DashboardDataProvider {
   // predates provenance tracking or wasn't written by a provenance-aware
   // exporter. See web/src/lib/provenance.ts's `isProductionVerified()`.
   getArtifactManifest(): Promise<ArtifactPublicationManifest | null>;
+
+  // Stage 4's own record of whether the bundle may be published as current
+  // (agx_research/ops/publish_gate.py). `null` means no such record was
+  // published with this bundle -- an older bundle, or the API, which does not
+  // serve it -- and is not itself a warning.
+  getPublishStatus(): Promise<PublishStatus | null>;
 
   // The one write-shaped call on this interface: computes fresh, position-
   // aware decisions on demand (see api/src/routes/decisions.ts). Never

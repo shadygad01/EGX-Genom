@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ProvenanceBanner } from "../primitives/ProvenanceBanner";
+import { PublishStatusBanner } from "../primitives/PublishStatusBanner";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import styles from "./AppShell.module.css";
@@ -20,6 +21,7 @@ export function AppShell({ children }: AppShellProps) {
       <Sidebar />
       <div className={styles.main}>
         <TopBar />
+        <PublishStatusBanner />
         <ProvenanceBanner />
         <main id="main-content" className={styles.content}>
           {children}

@@ -8,6 +8,7 @@
 import type {
   AcquisitionDecision,
   ArtifactPublicationManifest,
+  PublishStatus,
   CollectorStatusRow,
   DashboardMetrics,
   DashboardSystemStatus,
@@ -247,6 +248,10 @@ export class StaticJsonProvider implements DashboardDataProvider {
 
   getArtifactManifest(): Promise<ArtifactPublicationManifest | null> {
     return fetchObject<ArtifactPublicationManifest>("manifest.json");
+  }
+
+  getPublishStatus(): Promise<PublishStatus | null> {
+    return fetchObject<PublishStatus>("publish_status.json");
   }
 
   async postDecisions(_request: DecideRequest): Promise<PositionAwareDecision[]> {

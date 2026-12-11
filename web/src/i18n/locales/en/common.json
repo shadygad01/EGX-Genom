@@ -74,5 +74,9 @@
     "blocked": "Blocked",
     "researchable": "Researchable",
     "abstain": "Abstain"
+  },
+  "publishBanner": {
+    "title": "Publish withheld:",
+    "detail": "This page is showing the bundle built from the {{bundle}} session, but the last completed session is {{session}}. The deploy refused to publish it as current, so treat every price here as a session behind."
   }
 }

@@ -239,6 +239,13 @@ jobs:
       # in a notice; when it is behind the last completed session the run fails
       # and names what it did not collect. Nothing publishes either way.
       - name: Report what this run collected (skip is not success)
+        # Only the skip path. already_ran is true when the gate decided this run
+        # collects nothing (a plain dispatch, or a schedule whose session is
+        # already collected); it is false whenever the run is going to collect,
+        # which is precisely when a page behind the last session is the reason
+        # to run rather than a failure. Without this condition the step ran on
+        # every run and failed the gate before collect could repair a stale page.
+        if: steps.check_run.outputs.already_ran == 'true'
         id: skip_report
         run: |
           set -euo pipefail
